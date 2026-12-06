@@ -1,0 +1,9 @@
+target/
+.env
+data/tickets.db
+data/graph.generated.json
+*.log
+.idea/
+*.iml
+.vscode/
+.DS_Store

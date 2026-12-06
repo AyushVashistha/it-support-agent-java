@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ACME IT Support Assistant</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f4f6fa; color: #1d2433; }
+  header { background: #1f3b73; color: #fff; padding: 12px 20px; display: flex; align-items: center; gap: 16px; }
+  header h1 { font-size: 18px; margin: 0; flex: 1; }
+  header button { background: #fff; color: #1f3b73; border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  main { display: grid; grid-template-columns: 1fr 420px; gap: 16px; padding: 16px; height: calc(100vh - 54px); }
+  .panel { background: #fff; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); display: flex; flex-direction: column; min-height: 0; }
+  #messages { flex: 1; overflow-y: auto; padding: 16px; }
+  .msg { max-width: 80%; margin: 8px 0; padding: 10px 14px; border-radius: 12px; line-height: 1.45; white-space: pre-wrap; }
+  .user { background: #1f3b73; color: #fff; margin-left: auto; border-bottom-right-radius: 2px; }
+  .assistant { background: #eef1f7; border-bottom-left-radius: 2px; }
+  .blocked { background: #fdecea; }
+  #examples { padding: 0 16px 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+  #examples button { border: 1px solid #c8d1e6; background: #fff; border-radius: 14px; padding: 4px 10px; cursor: pointer; font-size: 12px; }
+  form { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid #e3e7ef; }
+  form input { flex: 1; padding: 10px; border: 1px solid #c8d1e6; border-radius: 8px; font-size: 14px; }
+  form button { padding: 10px 18px; background: #1f3b73; color: #fff; border: 0; border-radius: 8px; cursor: pointer; }
+  aside { overflow-y: auto; padding: 14px; font-size: 13px; }
+  aside h2 { font-size: 14px; margin: 14px 0 6px; color: #1f3b73; }
+  .card { border: 1px solid #e3e7ef; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+  .tag { display: inline-block; background: #e6ecf8; color: #1f3b73; border-radius: 10px; padding: 1px 8px; margin: 2px 2px 2px 0; font-size: 12px; }
+  .path { font-family: ui-monospace, monospace; font-size: 11.5px; color: #3d5a99; margin-top: 4px; }
+  .muted { color: #6b7385; }
+  .error { color: #b3261e; }
+  details pre { white-space: pre-wrap; font-size: 11px; background: #f7f8fb; padding: 6px; border-radius: 6px; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 2px 0; } td:last-child { text-align: right; font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ACME IT Support Assistant <span class="muted" style="color:#c9d5f0;font-size:13px">LangGraph4j · Graph RAG</span></h1>
+  <span id="employee">Not identified</span>
+  <button id="reset" title="Start a new conversation">New chat</button>
+</header>
+<main>
+  <section class="panel">
+    <div id="messages"></div>
+    <div id="examples"></div>
+    <form id="form">
+      <input id="input" autocomplete="off" placeholder="Describe your IT issue, ask about a ticket, or say 'raise a ticket'…">
+      <button>Send</button>
+    </form>
+  </section>
+  <aside class="panel">
+    <h2>Tool results (last turn)</h2>
+    <div id="tools" class="muted">No tool calls yet.</div>
+    <h2>Metrics</h2>
+    <div id="metrics"></div>
+  </aside>
+</main>
+<script>
+const examples = [
+  "My account keeps getting locked since yesterday",
+  "How do I reset my VPN password?",
+  "What is the status of my tickets? I'm EMP1024",
+  "Raise a ticket: VPN disconnects every few minutes, high priority",
+  "I changed my password and now Outlook stopped syncing"
+];
+let threadId = crypto.randomUUID();
+const $ = id => document.getElementById(id);
+
+function escapeHtml(text) {
+  return text.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+}
+function format(text) {
+  return escapeHtml(text).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+}
+function addMessage(role, text) {
+  const div = document.createElement("div");
+  div.className = "msg " + role;
+  div.innerHTML = format(text);
+  $("messages").appendChild(div);
+  $("messages").scrollTop = $("messages").scrollHeight;
+  return div;
+}
+
+function renderKnowledge(data) {
+  let html = "";
+  if (data.linked_entities.length) {
+    html += "<div><b>Graph entities:</b> " + data.linked_entities.map(e => `<span class="tag">${escapeHtml(e)}</span>`).join("") + "</div>";
+  } else {
+    html += "<div class='muted'>No graph entities linked (keyword search only).</div>";
+  }
+  for (const a of data.articles) {
+    html += `<div class="card"><b>${escapeHtml(a.title)}</b> <span class="muted">score ${a.score} · ${a.found_by}</span>`;
+    if (a.graph_path) html += `<div class="path">${escapeHtml(a.graph_path)}</div>`;
+    html += "</div>";
+  }
+  if (data.known_issues.length) {
+    html += "<div><b>Known open issues on related systems:</b></div>";
+    for (const k of data.known_issues) {
+      html += `<div class="card">${k.ticket_id} · ${escapeHtml(k.summary)} <span class="muted">(${k.status}, ${k.priority})</span></div>`;
+    }
+  }
+  return html;
+}
+
+function renderTools(results) {
+  if (!results.length) { $("tools").innerHTML = "<span class='muted'>No tool calls in the last turn.</span>"; return; }
+  $("tools").innerHTML = results.map(r => {
+    const data = JSON.parse(r.json);
+    let body = "";
+    if (!r.ok) body = `<div class="error">${escapeHtml(data.error || "failed")}</div>`;
+    else if (r.tool === "knowledge_search") body = renderKnowledge(data);
+    else if (r.tool === "ticket_lookup") body = data.tickets.length
+        ? data.tickets.map(t => `<div class="card">${t.ticket_id} · ${escapeHtml(t.summary)} <span class="muted">(${t.status}, ${t.priority})</span></div>`).join("")
+        : "<span class='muted'>No tickets found.</span>";
+    else if (r.tool === "ticket_create") body = `<div class="card"><b>${data.status}</b> ${data.ticket ? data.ticket.ticket_id + " · " + escapeHtml(data.ticket.summary) : escapeHtml(data.error)}</div>`;
+    return `<div class="card"><b>${r.tool}</b> ${r.ok ? "✅" : "❌"}${body}<details><summary class="muted">raw JSON</summary><pre>${escapeHtml(r.json)}</pre></details></div>`;
+  }).join("");
+}
+
+async function refreshMetrics() {
+  const m = await (await fetch("/api/metrics")).json();
+  $("metrics").innerHTML = "<table>" + Object.entries(m).map(([k, v]) => `<tr><td>${k.replaceAll("_", " ")}</td><td>${v}</td></tr>`).join("") + "</table>";
+}
+
+async function send(text) {
+  addMessage("user", text);
+  const pending = addMessage("assistant", "…");
+  try {
+    const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ threadId, message: text }) });
+    const data = await res.json();
+    pending.innerHTML = format(data.reply);
+    if (data.employee) $("employee").textContent = data.employee;
+    renderTools(data.tool_results);
+  } catch (e) {
+    pending.innerHTML = "Could not reach the server: " + escapeHtml(String(e));
+    pending.classList.add("blocked");
+  }
+  refreshMetrics();
+}
+
+$("form").addEventListener("submit", e => {
+  e.preventDefault();
+  const text = $("input").value.trim();
+  if (!text) return;
+  $("input").value = "";
+  send(text);
+});
+$("reset").addEventListener("click", () => {
+  threadId = crypto.randomUUID();
+  $("messages").innerHTML = "";
+  $("employee").textContent = "Not identified";
+  $("tools").innerHTML = "<span class='muted'>No tool calls yet.</span>";
+  addMessage("assistant", "New conversation started. How can I help?");
+});
+for (const ex of examples) {
+  const b = document.createElement("button");
+  b.textContent = ex;
+  b.onclick = () => send(ex);
+  $("examples").appendChild(b);
+}
+addMessage("assistant", "Hi! I'm the ACME IT Support Assistant. I can answer IT questions from the knowledge base, check your tickets, or raise a new ticket.");
+refreshMetrics();
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+[
+  {"employee_id": "EMP1024", "name": "Aarav Sharma", "email": "aarav.sharma@acme.example", "department": "Engineering", "location": "Bengaluru"},
+  {"employee_id": "EMP1025", "name": "Priya Nair", "email": "priya.nair@acme.example", "department": "Finance", "location": "Mumbai"},
+  {"employee_id": "EMP1026", "name": "Rohan Mehta", "email": "rohan.mehta@acme.example", "department": "Sales", "location": "Delhi"},
+  {"employee_id": "EMP1027", "name": "Sneha Iyer", "email": "sneha.iyer@acme.example", "department": "HR", "location": "Chennai"}
+]
