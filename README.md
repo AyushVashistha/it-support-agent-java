@@ -41,6 +41,7 @@ my laptop ticket?"), and agents spend their time on lookups and on filling in ti
   A console mode is also available.
 
 ## Architecture
+The full architecture document, with 18 diagrams and detailed explanations, is [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). It is also available as [PDF](docs/ARCHITECTURE.pdf) and [HTML](docs/ARCHITECTURE.html).
 
 ### Agent graph (LangGraph4j)
 ```mermaid

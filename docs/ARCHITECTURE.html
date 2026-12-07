@@ -1,0 +1,1033 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>AI IT Support Assistant – Architecture</title>
+<style>
+body{font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;max-width:1000px;margin:32px auto;padding:0 24px;color:#1f2328;line-height:1.5;font-size:14px}
+h1{border-bottom:2px solid #d0d7de;padding-bottom:8px} h2{border-bottom:1px solid #d0d7de;padding-bottom:4px;margin-top:36px}
+table{border-collapse:collapse;width:100%;margin:12px 0;font-size:13px} th,td{border:1px solid #d0d7de;padding:6px 8px;vertical-align:top} th{background:#f6f8fa}
+code{background:#f6f8fa;padding:1px 4px;border-radius:4px;font-size:12px} pre.mermaid{text-align:center;background:none}
+pre.mermaid svg{max-width:100%;height:auto} a{color:#0969da}
+@media print{h2{page-break-before:auto} pre.mermaid,table{page-break-inside:avoid}}
+</style></head><body>
+<h1 id="ai-it-support-assistant-architecture-and-project-report">AI IT Support Assistant: Architecture and Project Report</h1>
+<p>IIT Patna GenAI Development Program (Batch 2), Final Evaluation, <strong>Project 3: AI Operations Assistant Using Agentic AI</strong>.
+Implementation: Java 17 · LangGraph4j · LangChain4j (OpenAI) · Hybrid Graph RAG · SQLite.</p>
+<hr />
+<h2 id="contents">Contents</h2>
+<ol>
+<li><a href="#1-what-we-did-project-journey">What we did: project journey</a></li>
+<li><a href="#2-problem-and-requirements">Problem and requirements</a></li>
+<li><a href="#3-system-context">System context</a></li>
+<li><a href="#4-layered-architecture">Layered architecture</a></li>
+<li><a href="#5-component-and-package-view">Component and package view</a></li>
+<li><a href="#6-the-agent-langgraph4j-workflow">The agent: LangGraph4j workflow</a></li>
+<li><a href="#7-agent-state-and-memory">Agent state and memory</a></li>
+<li><a href="#8-request-lifecycle-sequence-diagrams">Request lifecycle (sequence diagrams)</a></li>
+<li><a href="#9-ticket-creation-with-human-in-the-loop">Ticket creation with human-in-the-loop</a></li>
+<li><a href="#10-knowledge-search-hybrid-graph-rag">Knowledge search: hybrid Graph RAG</a></li>
+<li><a href="#11-llm-usage-and-prompts">LLM usage and prompts</a></li>
+<li><a href="#12-data-model">Data model</a></li>
+<li><a href="#13-guardrails-error-handling-and-security">Guardrails, error handling and security</a></li>
+<li><a href="#14-observability">Observability</a></li>
+<li><a href="#15-configuration">Configuration</a></li>
+<li><a href="#16-testing-strategy">Testing strategy</a></li>
+<li><a href="#17-runtime-and-deployment-view">Runtime and deployment view</a></li>
+<li><a href="#18-design-principles-solid-and-kiss">Design principles (SOLID and KISS)</a></li>
+<li><a href="#19-mapping-to-the-course">Mapping to the course</a></li>
+<li><a href="#20-requirement-traceability">Requirement traceability</a></li>
+<li><a href="#21-limitations-and-future-work">Limitations and future work</a></li>
+</ol>
+<hr />
+<h2 id="1-what-we-did-project-journey">1. What we did: project journey</h2>
+<pre class="mermaid">flowchart TB
+    A[&quot;Read evaluation doc&lt;br/&gt;(3 project options)&quot;] --&gt; B[&quot;Reviewed all 190 course items&lt;br/&gt;(106 videos + 84 resources)&quot;]
+    B --&gt; C[&quot;Chose Project 3&lt;br/&gt;Agentic AI IT Support&quot;]
+    C --&gt; D[&quot;v1: Python&lt;br/&gt;LangGraph + Streamlit&quot;]
+    D --&gt; E[&quot;v2: Java rewrite&lt;br/&gt;SOLID + KISS&quot;]
+    E --&gt; F[&quot;Added hybrid&lt;br/&gt;Graph RAG&quot;]
+    F --&gt; G[&quot;Tests, docs,&lt;br/&gt;samples, git&quot;]
+</pre>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>What happened</th>
+<th>Outcome</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. Requirements</td>
+<td>Read <code>IITPatna-USDC-GenAI-Development-Program-Final-Evaluation.docx.pdf</code>, which offers three projects. Only one is chosen. It also lists the mandatory README sections, sample data, demo and GitHub repo.</td>
+<td>Requirement checklist (<a href="#20-requirement-traceability">§20</a>)</td>
+</tr>
+<tr>
+<td>2. Course review</td>
+<td>Read every lecture and resource on the IIT Patna learning portal (Modules 1–7) to find the techniques we are expected to apply.</td>
+<td>Patterns used: LangGraph state/nodes/conditional edges, MemorySaver, router node, structured output, tool calling, BM25/hybrid retrieval, guardrails, metrics, human-in-the-loop, <strong>Knowledge Graphs &amp; Graph RAG</strong> (M7 W3)</td>
+</tr>
+<tr>
+<td>3. Project choice</td>
+<td><strong>Project 3: AI Operations Assistant Using Agentic AI</strong>, built as an IT helpdesk assistant.</td>
+<td>Three tools: knowledge search, ticket lookup, ticket creation</td>
+</tr>
+<tr>
+<td>4. v1 (Python)</td>
+<td>LangGraph + LangChain + Streamlit + BM25 + SQLite, 15 tests.</td>
+<td>Kept at <code>~/it-support-agent</code> as a reference / fallback</td>
+</tr>
+<tr>
+<td>5. v2 (Java)</td>
+<td>Rewritten in Java 17 for clean SOLID/KISS code. LangGraph4j is the Java port of LangGraph, so the same concepts carry over.</td>
+<td>This repository</td>
+</tr>
+<tr>
+<td>6. Graph RAG</td>
+<td>Added a knowledge graph next to BM25: a curated graph plus an optional LLM triple-extraction builder. The UI shows the graph path behind every answer.</td>
+<td>Finds root-cause articles that keyword search misses</td>
+</tr>
+<tr>
+<td>7. Quality</td>
+<td>22 offline tests, a local fake OpenAI server for wiring tests, web/CLI smoke tests, README, samples, git commit with no secrets.</td>
+<td>Ready to demo once an API key is added</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="2-problem-and-requirements">2. Problem and requirements</h2>
+<p>Employees ask the IT helpdesk the same questions over and over, and agents spend their time on lookups and on filling in
+tickets. The assistant must:</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Functional requirement</th>
+<th>How it is met</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>F1</td>
+<td>Understand the user's request</td>
+<td>LLM <strong>decision node</strong> with JSON-schema structured output (<code>Decision</code>)</td>
+</tr>
+<tr>
+<td>F2</td>
+<td>Decide which tool is needed</td>
+<td><strong>Conditional edges</strong> route by <code>Decision.intent</code></td>
+</tr>
+<tr>
+<td>F3</td>
+<td>Knowledge search</td>
+<td><code>KnowledgeNode</code> → hybrid Graph RAG + BM25</td>
+</tr>
+<tr>
+<td>F4</td>
+<td>Ticket lookup</td>
+<td><code>LookupNode</code> → SQLite, by employee or ticket ID</td>
+</tr>
+<tr>
+<td>F5</td>
+<td>Ticket creation</td>
+<td><code>PrepareTicketNode</code> (validate + confirm) → <code>CreateTicketNode</code></td>
+</tr>
+<tr>
+<td>F6</td>
+<td>Ask for missing info</td>
+<td>Directive to the reply writer listing the missing fields</td>
+</tr>
+<tr>
+<td>F7</td>
+<td>Confirm before acting</td>
+<td>Explicit <strong>yes/no</strong> (human-in-the-loop)</td>
+</tr>
+<tr>
+<td>F8</td>
+<td>Avoid duplicates</td>
+<td>Active ticket in the same category → return the existing one</td>
+</tr>
+<tr>
+<td>F9</td>
+<td>Multi-turn memory</td>
+<td><code>MemorySaver</code> checkpointer keyed by <code>threadId</code></td>
+</tr>
+<tr>
+<td>F10</td>
+<td>Grounded, friendly replies</td>
+<td>Reply writer only sees tool results; <code>ReplyGuard</code> removes invented ticket IDs</td>
+</tr>
+<tr>
+<td>F11</td>
+<td>Graceful errors</td>
+<td>Every tool/LLM call is wrapped; friendly messages; metrics count errors</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="3-system-context">3. System context</h2>
+<pre class="mermaid">flowchart LR
+    User([&quot;Employee&quot;]) -- &quot;browser / terminal&quot; --&gt; App[&quot;IT Support Assistant&lt;br/&gt;(Java process, 127.0.0.1)&quot;]
+    App -- &quot;HTTPS: chat completions&lt;br/&gt;(JSON schema)&quot; --&gt; OpenAI[(&quot;OpenAI API&lt;br/&gt;gpt-4o-mini&quot;)]
+    App -- JDBC --&gt; DB[(&quot;SQLite&lt;br/&gt;data/tickets.db&quot;)]
+    App -- read --&gt; Files[(&quot;data/&lt;br/&gt;employees.json · graph.json&lt;br/&gt;kb/*.md · tickets_seed.json&quot;)]
+</pre>
+<ul>
+<li>The only external dependency is the OpenAI API. <code>OPENAI_BASE_URL</code> can point at any OpenAI-compatible endpoint.</li>
+<li>All data is local, so an evaluator can run the project with sample data only.</li>
+</ul>
+<hr />
+<h2 id="4-layered-architecture">4. Layered architecture</h2>
+<pre class="mermaid">flowchart TB
+    P[&quot;&lt;b&gt;Presentation&lt;/b&gt;&lt;br/&gt;web/ChatServer + index.html · cli/ConsoleChat · cli/ToolsDemo&quot;]
+    AG[&quot;&lt;b&gt;Agent orchestration (LangGraph4j)&lt;/b&gt;&lt;br/&gt;graph/SupportAgent · SupportGraph · *Node · SupportState&quot;]
+    SV[&quot;&lt;b&gt;Services and AI&lt;/b&gt;&lt;br/&gt;ai/ IntentClassifier, ReplyWriter, TripleExtractor (+ OpenAI impls)&lt;br/&gt;rag/ Graph, Keyword, Hybrid retrievers · tickets/ TicketService, TicketRules&lt;br/&gt;guard/ InputGuard, ReplyGuard · observe/ Metrics&quot;]
+    DA[&quot;&lt;b&gt;Data access&lt;/b&gt;&lt;br/&gt;data/ EmployeeDirectory, TicketStore, MarkdownArticleLoader&quot;]
+    STORE[(&quot;SQLite · JSON · Markdown&quot;)]
+    P --&gt; AG --&gt; SV --&gt; DA --&gt; STORE
+    X[&quot;&lt;b&gt;Cross-cutting&lt;/b&gt;&lt;br/&gt;config/AppConfig · domain/ records + enums · common/Json&quot;]
+    APP[&quot;&lt;b&gt;App&lt;/b&gt; (composition root)&lt;br/&gt;creates and wires every implementation&quot;]
+    APP -.-&gt; P
+    X -.-&gt; SV
+</pre>
+<p>Each layer only calls the layer below it, through interfaces. <code>App</code> is the <strong>only</strong> class that creates concrete
+implementations. This is manual dependency injection, with no framework.</p>
+<hr />
+<h2 id="5-component-and-package-view">5. Component and package view</h2>
+<pre class="mermaid">classDiagram
+    class IntentClassifier {
+        &lt;&lt;interface&gt;&gt;
+        +classify(ConversationContext) Decision
+    }
+    class ReplyWriter {
+        &lt;&lt;interface&gt;&gt;
+        +write(ReplyRequest) String
+    }
+    class TripleExtractor {
+        &lt;&lt;interface&gt;&gt;
+        +extract(KbArticle) List~Triple~
+    }
+    class Retriever {
+        &lt;&lt;interface&gt;&gt;
+        +retrieve(String) RetrievalResult
+    }
+    class TicketStore {
+        &lt;&lt;interface&gt;&gt;
+        +findById()
+        +findByEmployee()
+        +findActiveByCategory()
+        +save()
+    }
+    class EmployeeDirectory {
+        &lt;&lt;interface&gt;&gt;
+        +findById(String) Optional~Employee~
+    }
+
+    IntentClassifier &lt;|.. OpenAiIntentClassifier
+    ReplyWriter &lt;|.. OpenAiReplyWriter
+    TripleExtractor &lt;|.. OpenAiTripleExtractor
+    Retriever &lt;|.. GraphRetriever
+    Retriever &lt;|.. KeywordRetriever
+    Retriever &lt;|.. HybridRetriever
+    TicketStore &lt;|.. SqliteTicketStore
+    EmployeeDirectory &lt;|.. JsonEmployeeDirectory
+
+    HybridRetriever o-- GraphRetriever
+    HybridRetriever o-- KeywordRetriever
+    GraphRetriever --&gt; KnowledgeGraph
+    GraphRetriever --&gt; EntityLinker
+    GraphRetriever --&gt; TicketStore
+
+    DecisionNode --&gt; IntentClassifier
+    DecisionNode --&gt; EmployeeDirectory
+    KnowledgeNode --&gt; Retriever
+    LookupNode --&gt; TicketStore
+    CreateTicketNode --&gt; TicketService
+    TicketService --&gt; TicketStore
+    TicketService --&gt; EmployeeDirectory
+    RespondNode --&gt; ReplyWriter
+    RespondNode --&gt; ReplyGuard
+    SupportAgent --&gt; InputGuard
+    SupportAgent --&gt; Metrics
+</pre>
+<table>
+<thead>
+<tr>
+<th>Package</th>
+<th>Responsibility</th>
+<th>Key classes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>domain</code></td>
+<td>Immutable data (Java records, <code>Serializable</code> for checkpointing)</td>
+<td><code>Employee</code>, <code>Ticket</code>, <code>TicketDraft</code>, <code>Decision</code>, <code>Intent</code>, <code>Confirmation</code>, <code>Turn</code>, <code>ToolResult</code>, <code>KbArticle</code></td>
+</tr>
+<tr>
+<td><code>config</code></td>
+<td>Load settings: <code>application.properties</code> &lt; <code>.env</code> &lt; environment variables</td>
+<td><code>AppConfig</code></td>
+</tr>
+<tr>
+<td><code>data</code></td>
+<td>Storage interfaces and their implementations</td>
+<td><code>TicketStore</code>/<code>SqliteTicketStore</code>, <code>EmployeeDirectory</code>/<code>JsonEmployeeDirectory</code>, <code>MarkdownArticleLoader</code></td>
+</tr>
+<tr>
+<td><code>tickets</code></td>
+<td>Ticket business rules</td>
+<td><code>TicketRules</code> (validation), <code>TicketService</code> (create + duplicate check), <code>CreateOutcome</code></td>
+</tr>
+<tr>
+<td><code>rag</code></td>
+<td>Retrieval and the knowledge graph</td>
+<td><code>KnowledgeGraph</code>, <code>EntityLinker</code>, <code>GraphRetriever</code>, <code>KeywordRetriever</code> (BM25), <code>HybridRetriever</code>, <code>GraphBuilder</code></td>
+</tr>
+<tr>
+<td><code>ai</code></td>
+<td>LLM access behind interfaces</td>
+<td><code>OpenAiIntentClassifier</code>, <code>OpenAiReplyWriter</code>, <code>OpenAiTripleExtractor</code>, <code>OpenAiModelFactory</code>, <code>Prompts</code>, <code>LlmUsage</code></td>
+</tr>
+<tr>
+<td><code>graph</code></td>
+<td>LangGraph4j workflow</td>
+<td><code>SupportState</code>, <code>DecisionNode</code>, <code>KnowledgeNode</code>, <code>LookupNode</code>, <code>PrepareTicketNode</code>, <code>CreateTicketNode</code>, <code>RespondNode</code>, <code>SupportGraph</code>, <code>SupportAgent</code></td>
+</tr>
+<tr>
+<td><code>guard</code></td>
+<td>Input/output safety</td>
+<td><code>InputGuard</code>, <code>ReplyGuard</code></td>
+</tr>
+<tr>
+<td><code>observe</code></td>
+<td>Metrics</td>
+<td><code>Metrics</code></td>
+</tr>
+<tr>
+<td><code>web</code>, <code>cli</code></td>
+<td>User interfaces</td>
+<td><code>ChatServer</code> (+ <code>index.html</code>), <code>ConsoleChat</code>, <code>ToolsDemo</code></td>
+</tr>
+<tr>
+<td>root</td>
+<td>Composition root and entry point</td>
+<td><code>App</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="6-the-agent-langgraph4j-workflow">6. The agent: LangGraph4j workflow</h2>
+<pre class="mermaid">flowchart TD
+    S((START)) --&gt; D[&quot;decision&lt;br/&gt;LLM → Decision (intent + params)&lt;br/&gt;resolve employee ID&quot;]
+    D --&gt;|&quot;KNOWLEDGE_SEARCH&quot;| K[&quot;knowledge&lt;br/&gt;Hybrid Graph RAG&quot;]
+    D --&gt;|&quot;TICKET_LOOKUP&quot;| L[&quot;lookup&lt;br/&gt;SQLite tickets&quot;]
+    D --&gt;|&quot;TICKET_CREATE&quot;| P[&quot;prepare_ticket&lt;br/&gt;merge draft · validate · confirm&quot;]
+    D --&gt;|&quot;CHITCHAT or error&quot;| R[&quot;respond&lt;br/&gt;LLM reply + ReplyGuard&quot;]
+    P --&gt;|&quot;directive = CREATE&lt;br/&gt;(user said yes)&quot;| C[&quot;create_ticket&lt;br/&gt;TicketService.create&quot;]
+    P --&gt;|&quot;missing fields /&lt;br/&gt;awaiting yes / declined&quot;| R
+    K --&gt; R
+    L --&gt; R
+    C --&gt; R
+    R --&gt; E((END))
+</pre>
+<p><strong>Routing functions</strong> (<code>SupportGraph</code>):
+- <code>routeByIntent</code>: if <code>error</code> is set, go to <code>respond</code>. Otherwise use the intent: <code>KNOWLEDGE_SEARCH</code> → <code>knowledge</code>,
+  <code>TICKET_LOOKUP</code> → <code>lookup</code>, <code>TICKET_CREATE</code> → <code>prepare_ticket</code>, <code>CHITCHAT</code> → <code>respond</code>.
+- <code>routeAfterPrepare</code>: go to <code>create_ticket</code> only when <code>prepare_ticket</code> set the <code>CREATE</code> directive. Otherwise go to <code>respond</code>.</p>
+<p><strong>Node responsibilities</strong></p>
+<table>
+<thead>
+<tr>
+<th>Node</th>
+<th>Reads</th>
+<th>Writes</th>
+<th>LLM?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>decision</code></td>
+<td>messages, employee, draft, awaitingConfirmation</td>
+<td>decision, employee, awaitingConfirmation, toolResults (employee-not-found), error</td>
+<td>✅ classify</td>
+</tr>
+<tr>
+<td><code>knowledge</code></td>
+<td>last user message + <code>decision.searchQuery</code></td>
+<td>toolResults (<code>knowledge_search</code>), directive</td>
+<td>❌</td>
+</tr>
+<tr>
+<td><code>lookup</code></td>
+<td>employee, <code>decision.ticketId</code></td>
+<td>toolResults (<code>ticket_lookup</code>) or "ask for ID" directive</td>
+<td>❌</td>
+</tr>
+<tr>
+<td><code>prepare_ticket</code></td>
+<td>employee, decision, draft, awaitingConfirmation</td>
+<td>draft, awaitingConfirmation, directive</td>
+<td>❌</td>
+</tr>
+<tr>
+<td><code>create_ticket</code></td>
+<td>draft</td>
+<td>toolResults (<code>ticket_create</code>), draft, directive</td>
+<td>❌</td>
+</tr>
+<tr>
+<td><code>respond</code></td>
+<td>messages, directive, employee, toolResults, error</td>
+<td>messages (assistant turn)</td>
+<td>✅ write</td>
+</tr>
+</tbody>
+</table>
+<p>There are at most <strong>two LLM calls per turn</strong>: one to classify and one to write the reply. Every action in between is
+deterministic Java code, which makes the agent's behaviour predictable and testable.</p>
+<p><strong>Why an explicit graph and not a free ReAct agent?</strong> The LLM <em>chooses</em> a route, but the actions themselves run in
+code. A ticket can never be created by a hallucinated tool call. It needs validation, a known employee and an explicit
+yes, and all of these checks are enforced by code.</p>
+<hr />
+<h2 id="7-agent-state-and-memory">7. Agent state and memory</h2>
+<p><code>SupportState</code> (extends LangGraph4j <code>AgentState</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Type</th>
+<th>Channel</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>messages</code></td>
+<td><code>List&lt;Turn&gt;</code></td>
+<td><strong>append</strong> (duplicates allowed)</td>
+<td>Conversation history; "yes" can be said twice</td>
+</tr>
+<tr>
+<td><code>employee</code></td>
+<td><code>Employee</code></td>
+<td>replace</td>
+<td>Identified employee, kept across turns</td>
+</tr>
+<tr>
+<td><code>decision</code></td>
+<td><code>Decision</code></td>
+<td>replace</td>
+<td>Output of the decision node for this turn</td>
+</tr>
+<tr>
+<td><code>draft</code></td>
+<td><code>TicketDraft</code></td>
+<td>replace</td>
+<td>Ticket being prepared over several turns</td>
+</tr>
+<tr>
+<td><code>awaitingConfirmation</code></td>
+<td><code>boolean</code></td>
+<td>replace</td>
+<td>A yes/no question is pending</td>
+</tr>
+<tr>
+<td><code>toolResults</code></td>
+<td><code>List&lt;ToolResult&gt;</code></td>
+<td>replace (reset each turn)</td>
+<td>Tool outputs shown to the reply writer and the UI</td>
+</tr>
+<tr>
+<td><code>directive</code></td>
+<td><code>String</code></td>
+<td>replace (reset each turn)</td>
+<td>Instruction from a node to the reply writer</td>
+</tr>
+<tr>
+<td><code>error</code></td>
+<td><code>String</code></td>
+<td>replace (reset each turn)</td>
+<td>LLM failure, which short-circuits to <code>respond</code></td>
+</tr>
+</tbody>
+</table>
+<pre class="mermaid">flowchart LR
+    T1[&quot;Turn 1&lt;br/&gt;invoke(input, threadId=abc)&quot;] --&gt; CP[(&quot;MemorySaver&lt;br/&gt;checkpoints by threadId&quot;)]
+    CP --&gt; T2[&quot;Turn 2&lt;br/&gt;restore state + merge new input&quot;]
+    T2 --&gt; CP
+</pre>
+<ul>
+<li>Each UI chat has its own <code>threadId</code>. <em>New chat</em> creates a new one.</li>
+<li>On each turn, <code>SupportAgent</code> sends the new user <code>Turn</code> and resets <code>toolResults</code>, <code>directive</code> and <code>error</code>. Everything
+  else is restored from the last checkpoint.</li>
+<li><code>CompileConfig.releaseThread(false)</code> keeps a thread's checkpoints after a run finishes, so the next turn continues
+  from them.</li>
+<li>State values are cloned with Java serialization, which is why all domain records implement <code>Serializable</code>.</li>
+</ul>
+<hr />
+<h2 id="8-request-lifecycle-sequence-diagrams">8. Request lifecycle (sequence diagrams)</h2>
+<h3 id="81-knowledge-question">8.1 Knowledge question</h3>
+<pre class="mermaid">sequenceDiagram
+    actor U as User
+    participant W as ChatServer
+    participant A as SupportAgent
+    participant IG as InputGuard
+    participant G as CompiledGraph
+    participant D as decision
+    participant LLM as OpenAI
+    participant K as knowledge
+    participant H as HybridRetriever
+    participant R as respond
+    participant RG as ReplyGuard
+    U-&gt;&gt;W: POST /api/chat {thread_id, message}
+    W-&gt;&gt;A: chat(threadId, message)
+    A-&gt;&gt;IG: check(message)
+    IG--&gt;&gt;A: ok
+    A-&gt;&gt;G: invoke(input, threadId)
+    G-&gt;&gt;D: apply(state)
+    D-&gt;&gt;LLM: classify (JSON schema)
+    LLM--&gt;&gt;D: Decision intent=KNOWLEDGE_SEARCH
+    G-&gt;&gt;K: apply(state)
+    K-&gt;&gt;H: retrieve(query)
+    H--&gt;&gt;K: articles + graph paths + known issues
+    G-&gt;&gt;R: apply(state)
+    R-&gt;&gt;LLM: write reply (directive + tool results)
+    LLM--&gt;&gt;R: draft reply
+    R-&gt;&gt;RG: clean(reply, toolResults)
+    RG--&gt;&gt;R: safe reply
+    G--&gt;&gt;A: final state (checkpoint saved)
+    A--&gt;&gt;W: ChatReply(reply, toolResults, employee)
+    W--&gt;&gt;U: JSON, chat bubble + tool panel
+</pre>
+<h3 id="82-ticket-creation-across-turns">8.2 Ticket creation across turns</h3>
+<pre class="mermaid">sequenceDiagram
+    actor U as User
+    participant G as Agent graph
+    participant T as TicketService
+    participant DB as SQLite
+    U-&gt;&gt;G: My VPN keeps disconnecting, raise a ticket
+    G--&gt;&gt;U: Please share your employee ID
+    U-&gt;&gt;G: EMP1027
+    Note over G: employee saved in state
+    U-&gt;&gt;G: raise the VPN ticket
+    G--&gt;&gt;U: Missing priority (low / medium / high)?
+    U-&gt;&gt;G: high
+    G--&gt;&gt;U: Draft vpn / high / summary. Create it? (yes/no)
+    Note over G: awaitingConfirmation = true
+    U-&gt;&gt;G: yes
+    G-&gt;&gt;T: create(draft)
+    T-&gt;&gt;DB: active ticket for same employee + category?
+    DB--&gt;&gt;T: none
+    T-&gt;&gt;DB: INSERT TKT-1005
+    G--&gt;&gt;U: Created TKT-1005 (Open, high)
+</pre>
+<hr />
+<h2 id="9-ticket-creation-with-human-in-the-loop">9. Ticket creation with human-in-the-loop</h2>
+<pre class="mermaid">stateDiagram-v2
+    [*] --&gt; NeedEmployee: TICKET_CREATE, employee unknown
+    [*] --&gt; Collecting: TICKET_CREATE, employee known
+    NeedEmployee --&gt; Collecting: user gives a valid EMP ID
+    Collecting --&gt; Collecting: fields still missing (ask for them)
+    Collecting --&gt; AwaitingYes: all fields valid (show draft)
+    AwaitingYes --&gt; Creating: user says YES
+    AwaitingYes --&gt; Cancelled: user says NO (draft cleared)
+    AwaitingYes --&gt; Cancelled: user changes topic
+    Creating --&gt; Created: no active duplicate
+    Creating --&gt; Duplicate: active ticket, same category
+    Creating --&gt; Rejected: validation or DB error
+    Created --&gt; [*]
+    Duplicate --&gt; [*]
+    Rejected --&gt; [*]
+    Cancelled --&gt; [*]
+</pre>
+<p><strong>Validation rules</strong> (<code>TicketRules</code>): <code>employee_id</code> required; <code>category</code> ∈ {vpn, email, laptop, network, software,
+access, other}; <code>summary</code> ≥ 10 characters; <code>priority</code> ∈ {low, medium, high}.</p>
+<p><strong>Duplicate rule</strong> (<code>TicketService</code>): the same employee already has an <em>Open / In Progress</em> ticket in the same category.
+In that case the existing ticket is returned and nothing is inserted.</p>
+<p><strong>Defence in depth:</strong> <code>PrepareTicketNode</code> checks the fields before asking for confirmation, and <code>TicketService</code> checks
+them again (plus the employee and duplicates) right before inserting.</p>
+<hr />
+<h2 id="10-knowledge-search-hybrid-graph-rag">10. Knowledge search: hybrid Graph RAG</h2>
+<h3 id="101-pipeline">10.1 Pipeline</h3>
+<pre class="mermaid">flowchart LR
+    Q[&quot;Query&lt;br/&gt;(user words + LLM search query)&quot;] --&gt; EL[&quot;EntityLinker&lt;br/&gt;whole-word alias match&quot;]
+    EL --&gt; BFS[&quot;KnowledgeGraph.shortestPaths&lt;br/&gt;BFS, both directions, ≤ 2 hops&quot;]
+    BFS --&gt; GS[&quot;GraphRetriever&lt;br/&gt;score(article) = Σ 1 / distance&lt;br/&gt;keep shortest path&quot;]
+    BFS --&gt; KI[&quot;Known issues&lt;br/&gt;active tickets in categories&lt;br/&gt;of nodes ≤ 1 hop&quot;]
+    Q --&gt; BM[&quot;KeywordRetriever&lt;br/&gt;BM25 over kb/*.md&quot;]
+    GS --&gt; HY[&quot;HybridRetriever&lt;br/&gt;normalise to 0..1&lt;br/&gt;0.6 · graph + 0.4 · keyword&lt;br/&gt;top-k = 3&quot;]
+    BM --&gt; HY
+    HY --&gt; OUT[&quot;articles: title, content, score,&lt;br/&gt;found_by, graph_path&quot;]
+    KI --&gt; OUT
+</pre>
+<h3 id="102-knowledge-graph-schema">10.2 Knowledge graph schema</h3>
+<pre class="mermaid">flowchart LR
+    C[&quot;Component&lt;br/&gt;(has ticket category)&quot;] -- &quot;authenticates_with / managed_by / part_of&quot; --&gt; C
+    S[&quot;Symptom&quot;] -- affects --&gt; C
+    E[&quot;Event&quot;] -- &quot;can_cause&quot; --&gt; S
+    E -- &quot;requires_update_in / requires_reset_of&quot; --&gt; C
+    C -- installed_from --&gt; C
+    C -- documented_in --&gt; A[&quot;Article (KB file)&quot;]
+    S -- documented_in --&gt; A
+    E -- documented_in --&gt; A
+</pre>
+<p><code>data/graph.json</code> has <strong>23 nodes and 35 edges</strong>:
+- <strong>Components:</strong> VPN, Outlook/Email, Wi-Fi, Laptop, SSO, Corporate password, MFA, Software Center.
+- <strong>Symptoms:</strong> connection drops, mail not syncing, account locked, slow, battery drain.
+- <strong>Events:</strong> password changed/reset, lost phone.
+- <strong>Articles:</strong> 8 KB articles.</p>
+<p>Each entity has aliases (for example "locked out", "lockout") that are used for entity linking.</p>
+<h3 id="103-worked-example-i-keep-getting-locked-out">10.3 Worked example: "I keep getting locked out"</h3>
+<pre class="mermaid">flowchart LR
+    AL[&quot;Account locked&lt;br/&gt;(Symptom)&quot;] -- documented_in --&gt; A1[&quot;Account locked or MFA problems&quot;]
+    PC[&quot;Password changed / reset&lt;br/&gt;(Event)&quot;] -- can_cause --&gt; AL
+    PC -- documented_in --&gt; A2[&quot;After changing your corporate password&quot;]
+    style AL fill:#ffe9a8
+    style A2 fill:#c8f7c5
+</pre>
+<table>
+<thead>
+<tr>
+<th>Article</th>
+<th>Score</th>
+<th>Found by</th>
+<th>Graph path</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Account locked or MFA problems</td>
+<td>1.0</td>
+<td>graph + keyword</td>
+<td><code>Account locked -documented_in-&gt; Account locked or MFA problems</code></td>
+</tr>
+<tr>
+<td><strong>After changing your corporate password</strong></td>
+<td>0.3</td>
+<td><strong>graph only</strong></td>
+<td><code>Account locked &lt;-can_cause- Password changed / reset -documented_in-&gt; After changing…</code></td>
+</tr>
+<tr>
+<td>Outlook not syncing or sending email</td>
+<td>0.278</td>
+<td>keyword</td>
+<td>–</td>
+</tr>
+</tbody>
+</table>
+<p>The root-cause article shares no keywords with the question, so BM25 alone does not find it. The graph reaches it in two
+hops and returns the path. The UI shows that path, so the user can see <em>why</em> the article is relevant.</p>
+<h3 id="104-llm-built-graph-build-graph">10.4 LLM-built graph (<code>--build-graph</code>)</h3>
+<pre class="mermaid">flowchart LR
+    KB[&quot;kb/*.md&quot;] --&gt; TE[&quot;OpenAiTripleExtractor&lt;br/&gt;JSON-schema output&quot;]
+    TE --&gt; TR[&quot;(subject, relation, object)&lt;br/&gt;+ entity types&quot;]
+    TR --&gt; GB[&quot;GraphBuilder&lt;br/&gt;slug IDs · documented_in edges&lt;br/&gt;category if ID is a ticket category&quot;]
+    GB --&gt; OUT[&quot;data/graph.generated.json&quot;]
+    OUT -. &quot;GRAPH_FILE=...&quot; .-&gt; KG[&quot;KnowledgeGraph&quot;]
+</pre>
+<p>This shows how a graph can be extracted automatically from documents, which is how Graph RAG is usually built. The curated
+<code>graph.json</code> is the default because its output is predictable for the demo.</p>
+<hr />
+<h2 id="11-llm-usage-and-prompts">11. LLM usage and prompts</h2>
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>Class</th>
+<th>Technique</th>
+<th>Output</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Classify intent and extract parameters</td>
+<td><code>OpenAiIntentClassifier</code></td>
+<td>LangChain4j <code>AiServices</code> with a <code>@SystemMessage</code> template, variables <code>{{employee}}</code>, <code>{{pending}}</code>, <code>{{draft}}</code>, last 12 turns as transcript, <strong>JSON-schema structured output</strong> from the <code>Decision</code> record (<code>@Description</code> per field)</td>
+<td><code>Decision</code></td>
+</tr>
+<tr>
+<td>Write the reply</td>
+<td><code>OpenAiReplyWriter</code></td>
+<td>System prompt (rules + DIRECTIVE + KNOWN EMPLOYEE + TOOL RESULTS) + chat history</td>
+<td>Text</td>
+</tr>
+<tr>
+<td>Extract graph triples</td>
+<td><code>OpenAiTripleExtractor</code></td>
+<td>Structured output</td>
+<td><code>List&lt;Triple&gt;</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Prompt rules</strong> (<code>ai/Prompts</code>):
+- Use only tool results for facts. Never invent ticket IDs, statuses or steps.
+- Label "From the knowledge base / ticket records" separately from "Suggestion".
+- Mention <code>graph_path</code> and related <code>known_issues</code> where they help.
+- Follow the node's DIRECTIVE exactly, for example "ask for missing fields" or "ask yes/no".
+- Classifier: extract only values the user actually stated, and keep <code>TICKET_CREATE</code> while a confirmation is pending
+  unless the topic changes.</p>
+<p><strong>Model settings:</strong> <code>gpt-4o-mini</code>, temperature 0, retries with backoff (<code>LLM_MAX_RETRIES</code>), request timeout
+(<code>LLM_TIMEOUT_SECONDS</code>). All of them can be changed in config.</p>
+<hr />
+<h2 id="12-data-model">12. Data model</h2>
+<pre class="mermaid">erDiagram
+    EMPLOYEE ||--o{ TICKET : raises
+    EMPLOYEE {
+        string employee_id PK &quot;EMP1024&quot;
+        string name
+        string email
+        string department
+        string location
+    }
+    TICKET {
+        string ticket_id PK &quot;TKT-1001&quot;
+        string employee_id FK
+        string category &quot;vpn|email|laptop|network|software|access|other&quot;
+        string summary
+        string priority &quot;low|medium|high&quot;
+        string status &quot;Open|In Progress|Resolved&quot;
+        string created_at
+    }
+    GRAPH_NODE ||--o{ GRAPH_EDGE : &quot;from / to&quot;
+    GRAPH_NODE {
+        string id PK
+        string type &quot;Component|Symptom|Event|Article&quot;
+        string label
+        string category &quot;ticket category (Components)&quot;
+        list aliases
+    }
+    GRAPH_EDGE {
+        string from FK
+        string relation
+        string to FK
+    }
+    KB_ARTICLE ||--|| GRAPH_NODE : &quot;kb:&lt;file&gt;&quot;
+    KB_ARTICLE {
+        string id PK &quot;file name&quot;
+        string title
+        string content
+    }
+</pre>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>data/employees.json</code></td>
+<td>4 sample employees (EMP1024–EMP1027)</td>
+</tr>
+<tr>
+<td><code>data/tickets_seed.json</code></td>
+<td>4 seed tickets. Copied into <code>data/tickets.db</code> on first run; delete the DB to reset</td>
+</tr>
+<tr>
+<td><code>data/kb/*.md</code></td>
+<td>8 articles: VPN reset, VPN troubleshooting, Outlook sync, account locked/MFA, Wi-Fi, laptop slow/battery, software install, password change sync</td>
+</tr>
+<tr>
+<td><code>data/graph.json</code></td>
+<td>Curated knowledge graph</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="13-guardrails-error-handling-and-security">13. Guardrails, error handling and security</h2>
+<pre class="mermaid">flowchart LR
+    IN[&quot;User input&quot;] --&gt; IG{&quot;InputGuard&lt;br/&gt;empty? &gt; 1000 chars?&lt;br/&gt;injection patterns?&quot;}
+    IG -- blocked --&gt; REF[&quot;Polite refusal&lt;br/&gt;(no LLM call, metric++)&quot;]
+    IG -- ok --&gt; GRAPH[&quot;Agent graph&quot;]
+    GRAPH --&gt; RG{&quot;ReplyGuard&lt;br/&gt;TKT-IDs present in&lt;br/&gt;tool results?&quot;}
+    RG -- unknown ID --&gt; RED[&quot;Replace with&lt;br/&gt;[unverified ticket ID removed]&quot;]
+    RG -- ok --&gt; OUT[&quot;Reply&quot;]
+    RED --&gt; OUT
+</pre>
+<table>
+<thead>
+<tr>
+<th>Concern</th>
+<th>Control</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Prompt injection</td>
+<td>Regexes for "ignore previous instructions", "reveal system prompt", "developer/DAN mode" and chat-template tokens such as <code>im_start</code>. Blocked before the LLM is called</td>
+</tr>
+<tr>
+<td>Hallucinated tickets</td>
+<td><code>ReplyGuard</code> + the "only use tool results" prompt rule</td>
+</tr>
+<tr>
+<td>Unsafe side effects</td>
+<td>Ticket creation needs valid fields, a known employee, an explicit yes and a duplicate check</td>
+</tr>
+<tr>
+<td>Privacy</td>
+<td>A ticket-ID lookup only returns tickets of the identified employee. Known issues contain no employee IDs</td>
+</tr>
+<tr>
+<td>LLM failure / timeout</td>
+<td>Retries with backoff, then <code>error</code> in state → <code>respond</code> gives a short friendly message</td>
+</tr>
+<tr>
+<td>Tool / DB failure</td>
+<td>Each tool node catches exceptions and returns <code>ToolResult(ok=false, {"error": ...})</code>, which the reply explains</td>
+</tr>
+<tr>
+<td>Unexpected failure</td>
+<td><code>SupportAgent</code> catches everything, so the UI always gets an answer and never a stack trace</td>
+</tr>
+<tr>
+<td>Secrets</td>
+<td><code>OPENAI_API_KEY</code> only in <code>.env</code> or the environment. <code>.env</code>, <code>tickets.db</code> and <code>target/</code> are git-ignored</td>
+</tr>
+<tr>
+<td>Network exposure</td>
+<td>Web server binds to <code>127.0.0.1</code> only</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="14-observability">14. Observability</h2>
+<ul>
+<li><strong>Logging (SLF4J):</strong></li>
+<li>intent and employee per turn</li>
+<li>created and duplicate tickets</li>
+<li>blocked inputs</li>
+<li>removed ticket IDs</li>
+<li>all failures with their stack traces</li>
+<li><strong>Metrics (<code>/api/metrics</code>, <code>/metrics</code> in CLI):</strong></li>
+<li><code>turns</code>, <code>avg_turn_latency_ms</code></li>
+<li><code>llm_calls</code>, <code>avg_llm_latency_ms</code>, <code>input_tokens</code>, <code>output_tokens</code></li>
+<li><code>tool_calls</code>, <code>errors</code>, <code>blocked_inputs</code>, <code>blocked_replies</code></li>
+<li><strong>UI tool panel:</strong> for every turn it shows the raw tool results: linked entities, article scores, <code>found_by</code>, graph
+  paths, known issues, tickets and the raw JSON. This makes the agent's reasoning visible during the demo.</li>
+</ul>
+<hr />
+<h2 id="15-configuration">15. Configuration</h2>
+<pre class="mermaid">flowchart LR
+    P[&quot;application.properties&lt;br/&gt;(defaults, in jar)&quot;] --&gt; M[&quot;AppConfig&quot;]
+    E[&quot;.env&lt;br/&gt;(local, git-ignored)&quot;] --&gt; M
+    V[&quot;Environment variables&lt;br/&gt;(highest priority)&quot;] --&gt; M
+</pre>
+<p>Settings: model, base URL, temperature, retries, timeout, data paths, <code>KB_TOP_K</code>, <code>GRAPH_FILE</code>, <code>GRAPH_MAX_HOPS</code>,
+<code>GRAPH_WEIGHT</code>, <code>KEYWORD_WEIGHT</code>, <code>MAX_INPUT_CHARS</code> and <code>SERVER_PORT</code>. No values are hard-coded in the logic.
+See the README for the full table.</p>
+<hr />
+<h2 id="16-testing-strategy">16. Testing strategy</h2>
+<pre class="mermaid">flowchart LR
+    subgraph Unit
+        KGT[&quot;KnowledgeGraphTest&lt;br/&gt;BFS, paths, describe&quot;]
+        RT[&quot;RetrievalTest&lt;br/&gt;graph finds root cause,&lt;br/&gt;keyword misses it, hybrid&quot;]
+        GBT[&quot;GraphBuilderTest&lt;br/&gt;triples → graph&quot;]
+        GT[&quot;GuardsTest&lt;br/&gt;injection, redaction&quot;]
+    end
+    subgraph Flow[&quot;Agent flow (fake LLM)&quot;]
+        SGT[&quot;SupportGraphTest (10)&lt;br/&gt;routing, memory, missing fields,&lt;br/&gt;confirm yes/no, duplicates, topic change,&lt;br/&gt;thread isolation, errors, guards&quot;]
+    end
+    subgraph Wiring[&quot;LLM wiring&quot;]
+        OAT[&quot;OpenAiWiringTest&lt;br/&gt;local fake OpenAI server:&lt;br/&gt;JSON-schema request, prompt vars,&lt;br/&gt;tokens, reply contents&quot;]
+    end
+</pre>
+<ul>
+<li><strong>22 tests</strong>, all offline: no API key and no network needed. Run them with <code>mvn test</code>.</li>
+<li>The LLM sits behind interfaces, so flow tests use <code>ScriptedClassifier</code> and <code>RecordingWriter</code> fakes, and each test can
+  assert exactly what the reply writer received.</li>
+<li>The real OpenAI classes are tested against a local HTTP server that imitates the OpenAI API.</li>
+<li>Manual smoke tests: <code>/api/health</code>, a blocked injection prompt, the friendly error with an invalid key, CLI commands,
+  and <code>--demo-tools</code> output (<code>samples/tool_outputs.json</code>).</li>
+</ul>
+<hr />
+<h2 id="17-runtime-and-deployment-view">17. Runtime and deployment view</h2>
+<pre class="mermaid">flowchart TB
+    subgraph Laptop[&quot;Developer / evaluator machine&quot;]
+        JAR[&quot;java -jar target/it-support-agent.jar&quot;]
+        JAR --&gt; M1[&quot;--web (default)&lt;br/&gt;http://127.0.0.1:8080&quot;]
+        JAR --&gt; M2[&quot;--cli&lt;br/&gt;console chat&quot;]
+        JAR --&gt; M3[&quot;--demo-tools&lt;br/&gt;tools only, no key&quot;]
+        JAR --&gt; M4[&quot;--build-graph&lt;br/&gt;LLM triples → JSON&quot;]
+        DATA[(&quot;data/&quot;)]
+    end
+    M1 &amp; M2 &amp; M4 --&gt; OAI[(&quot;OpenAI API&quot;)]
+    M1 &amp; M2 &amp; M3 &amp; M4 --&gt; DATA
+</pre>
+<p>Build: <code>mvn -q package</code> runs the tests and produces a single shaded jar. The only requirement is Java 17+; there is no
+Docker and no cloud deployment (the evaluation doc requires neither).</p>
+<hr />
+<h2 id="18-design-principles-solid-and-kiss">18. Design principles (SOLID and KISS)</h2>
+<table>
+<thead>
+<tr>
+<th>Principle</th>
+<th>Applied as</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>S</strong>ingle responsibility</td>
+<td>One class per node. Validation (<code>TicketRules</code>), business rules (<code>TicketService</code>) and storage (<code>SqliteTicketStore</code>) are separate. Prompts live in one place</td>
+</tr>
+<tr>
+<td><strong>O</strong>pen/closed</td>
+<td>A new retriever (for example Neo4j or embeddings) or LLM provider is a new implementation of an interface, and the graph code does not change</td>
+</tr>
+<tr>
+<td><strong>L</strong>iskov substitution</td>
+<td>Any <code>Retriever</code> (graph, keyword, hybrid) can replace another. Fakes replace OpenAI classes in tests</td>
+</tr>
+<tr>
+<td><strong>I</strong>nterface segregation</td>
+<td>Small interfaces: <code>IntentClassifier</code>, <code>ReplyWriter</code>, <code>TripleExtractor</code>, <code>Retriever</code>, <code>TicketStore</code>, <code>EmployeeDirectory</code></td>
+</tr>
+<tr>
+<td><strong>D</strong>ependency inversion</td>
+<td>Nodes depend on interfaces, and <code>App</code> is the only place they are wired</td>
+</tr>
+<tr>
+<td><strong>KISS</strong></td>
+<td>No DI or web framework (JDK <code>HttpServer</code> + one HTML page), records for data, in-memory graph, at most two LLM calls per turn</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="19-mapping-to-the-course">19. Mapping to the course</h2>
+<table>
+<thead>
+<tr>
+<th>Course module / topic</th>
+<th>Used in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>M4: Structured output, prompt templates, memory</td>
+<td><code>Decision</code> JSON schema, <code>Prompts</code>, message history</td>
+</tr>
+<tr>
+<td>M5: Tool calling with LangChain</td>
+<td>Tool nodes + <code>ToolResult</code></td>
+</tr>
+<tr>
+<td>M5: LangGraph crash course (state, nodes, edges, conditional routing, MemorySaver, thread_id)</td>
+<td><code>SupportState</code>, <code>SupportGraph</code>, <code>SupportAgent</code></td>
+</tr>
+<tr>
+<td>M5: Agentic RAG with LangGraph</td>
+<td>Knowledge node inside the agent graph</td>
+</tr>
+<tr>
+<td>M5: Hybrid search / BM25</td>
+<td><code>KeywordRetriever</code>, <code>HybridRetriever</code></td>
+</tr>
+<tr>
+<td>M5: Human-in-the-loop</td>
+<td><code>PrepareTicketNode</code> yes/no confirmation</td>
+</tr>
+<tr>
+<td>M5/M6: Router pattern, SOLID agent design</td>
+<td><code>DecisionNode</code> + one class per node</td>
+</tr>
+<tr>
+<td>M6: MCP lab (IT-helpdesk tools: classify, priority, tickets)</td>
+<td>Ticket categories and priorities, lookup/create tools</td>
+</tr>
+<tr>
+<td>M6: Production-grade agents (guardrails, observability, retries)</td>
+<td><code>InputGuard</code>, <code>ReplyGuard</code>, <code>Metrics</code>, logging, retry/timeout</td>
+</tr>
+<tr>
+<td>M7: Knowledge Graphs &amp; Graph RAG</td>
+<td><code>KnowledgeGraph</code>, <code>EntityLinker</code>, <code>GraphRetriever</code>, <code>GraphBuilder</code></td>
+</tr>
+<tr>
+<td>M7: Config / <code>.env</code> / engineering practices</td>
+<td><code>AppConfig</code>, <code>.env.example</code>, git hygiene, tests</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="20-requirement-traceability">20. Requirement traceability</h2>
+<table>
+<thead>
+<tr>
+<th>Evaluation doc item</th>
+<th>Where</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Complete source code, modular, no hard-coded values, clear names</td>
+<td><code>src/main/java</code>, <code>AppConfig</code></td>
+</tr>
+<tr>
+<td>README: title, problem, solution, architecture diagram, tech stack, structure, setup, env vars, how to run, sample inputs/outputs, design decisions, limitations</td>
+<td><code>README.md</code> (+ this document)</td>
+</tr>
+<tr>
+<td>Sample data so the evaluator need not create any</td>
+<td><code>data/</code></td>
+</tr>
+<tr>
+<td>Demonstration</td>
+<td>Web UI + <code>samples/sample_inputs.md</code> script (record a video or demo it live)</td>
+</tr>
+<tr>
+<td>GitHub repo: code, README, sample data, requirements file, example env, architecture diagram, no secrets</td>
+<td><code>pom.xml</code> (Java's equivalent of a requirements file), <code>.env.example</code>, <code>docs/ARCHITECTURE.md</code>, <code>.gitignore</code></td>
+</tr>
+<tr>
+<td>Project 3 functional requirements</td>
+<td><a href="#2-problem-and-requirements">§2</a></td>
+</tr>
+<tr>
+<td>Evaluation areas: functional completeness, GenAI use, architecture, technical depth, code quality, error handling, UX, documentation, engineering practices</td>
+<td>§§6–18</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="21-limitations-and-future-work">21. Limitations and future work</h2>
+<table>
+<thead>
+<tr>
+<th>Limitation</th>
+<th>Possible next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Conversations are kept in memory, so they are lost on restart</td>
+<td>A persistent checkpoint saver (database-backed)</td>
+</tr>
+<tr>
+<td>The graph is small and curated, and entity linking uses aliases</td>
+<td>An LLM-built graph (<code>--build-graph</code>) reviewed by a person, plus embedding-based entity linking</td>
+</tr>
+<tr>
+<td>In-memory graph</td>
+<td>A Neo4j <code>Retriever</code> implementation for a large KB</td>
+</tr>
+<tr>
+<td>Duplicate detection is per category only</td>
+<td>Semantic similarity between summaries</td>
+</tr>
+<tr>
+<td>No authentication (the employee ID is trusted)</td>
+<td>SSO / OAuth identity</td>
+</tr>
+<tr>
+<td>No ticket update or close</td>
+<td>More tools and intents</td>
+</tr>
+<tr>
+<td>Java, while the brief prefers Python</td>
+<td>The Python version (<code>~/it-support-agent</code>) is available if required</td>
+</tr>
+</tbody>
+</table>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true,theme:'default',flowchart:{useMaxWidth:true},sequence:{useMaxWidth:true}});</script>
+</body></html>
