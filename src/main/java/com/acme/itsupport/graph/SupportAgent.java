@@ -20,11 +20,18 @@ public class SupportAgent {
     private final CompiledGraph<SupportState> graph;
     private final InputGuard inputGuard;
     private final Metrics metrics;
+    private final ChatObserver observer;
 
     public SupportAgent(CompiledGraph<SupportState> graph, InputGuard inputGuard, Metrics metrics) {
+        this(graph, inputGuard, metrics, ChatObserver.NONE);
+    }
+
+    public SupportAgent(CompiledGraph<SupportState> graph, InputGuard inputGuard, Metrics metrics,
+                        ChatObserver observer) {
         this.graph = graph;
         this.inputGuard = inputGuard;
         this.metrics = metrics;
+        this.observer = observer;
     }
 
     public ChatReply chat(String threadId, String message) {
@@ -46,12 +53,21 @@ public class SupportAgent {
             metrics.recordTurn(System.currentTimeMillis() - start, state.toolResults().size());
             List<Turn> messages = state.messages();
             String employee = state.employee().map(e -> e.name() + " (" + e.employeeId() + ")").orElse("");
+            notifyObserver(threadId, message);
             return new ChatReply(messages.get(messages.size() - 1).text(), state.toolResults(), employee,
                     state.awaitingConfirmation());
         } catch (RuntimeException e) {
             LOG.error("Graph execution failed", e);
             metrics.recordError();
             return new ChatReply("Sorry, something went wrong while handling your request.", List.of(), "", false);
+        }
+    }
+
+    private void notifyObserver(String threadId, String message) {
+        try {
+            observer.onTurn(threadId, message);
+        } catch (RuntimeException e) {
+            LOG.warn("Chat observer failed; the reply is unaffected", e);
         }
     }
 

@@ -40,6 +40,7 @@ flowchart TB
     D --> E["v2: Java rewrite<br/>SOLID + KISS"]
     E --> F["Added hybrid<br/>Graph RAG"]
     F --> G["Tests, docs,<br/>samples, git"]
+    G --> H["Live Knowledge<br/>Graph tab"]
 ```
 
 | Step | What happened | Outcome |
@@ -51,6 +52,7 @@ flowchart TB
 | 5. v2 (Java) | Rewritten in Java 17 for clean SOLID/KISS code. LangGraph4j is the Java port of LangGraph, so the same concepts carry over. | This repository |
 | 6. Graph RAG | Added a knowledge graph next to BM25: a curated graph plus an optional LLM triple-extraction builder. The UI shows the graph path behind every answer. | Finds root-cause articles that keyword search misses |
 | 7. Quality | 22 offline tests, a local fake OpenAI server for wiring tests, web/CLI smoke tests, README, samples, git commit with no secrets. | Ready to demo once an API key is added |
+| 8. Live Knowledge Graph | Added a **Knowledge Graph** tab to the UI. Tickets, manual edits, uploaded KB articles and chat mentions update the graph while the app runs, and the UI shows each change live. Edits are kept in an overlay so the curated graph stays untouched. 9 more tests (31 total). | [§10.5](#105-live-knowledge-graph-tab) |
 
 ---
 
@@ -83,6 +85,7 @@ flowchart LR
     App -- "HTTPS: chat completions<br/>(JSON schema)" --> OpenAI[("OpenAI API<br/>gpt-4o-mini")]
     App -- JDBC --> DB[("SQLite<br/>data/tickets.db")]
     App -- read --> Files[("data/<br/>employees.json · graph.json<br/>kb/*.md · tickets_seed.json")]
+    App -- "read / write" --> Live[("data/<br/>graph.updates.json<br/>kb_uploads/*.md")]
 ```
 
 - The only external dependency is the OpenAI API. `OPENAI_BASE_URL` can point at any OpenAI-compatible endpoint.
@@ -94,10 +97,10 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-    P["<b>Presentation</b><br/>web/ChatServer + index.html · cli/ConsoleChat · cli/ToolsDemo"]
+    P["<b>Presentation</b><br/>web/ChatServer + GraphApi + index.html (Chat, Knowledge Graph) · cli/ConsoleChat · cli/ToolsDemo"]
     AG["<b>Agent orchestration (LangGraph4j)</b><br/>graph/SupportAgent · SupportGraph · *Node · SupportState"]
-    SV["<b>Services and AI</b><br/>ai/ IntentClassifier, ReplyWriter, TripleExtractor (+ OpenAI impls)<br/>rag/ Graph, Keyword, Hybrid retrievers · tickets/ TicketService, TicketRules<br/>guard/ InputGuard, ReplyGuard · observe/ Metrics"]
-    DA["<b>Data access</b><br/>data/ EmployeeDirectory, TicketStore, MarkdownArticleLoader"]
+    SV["<b>Services and AI</b><br/>ai/ IntentClassifier, ReplyWriter, TripleExtractor (+ OpenAI impls)<br/>rag/ Graph, Keyword, Hybrid, Live retrievers, GraphStore · knowledge/ KnowledgeGraphService<br/>tickets/ TicketService, TicketRules · guard/ InputGuard, ReplyGuard · observe/ Metrics"]
+    DA["<b>Data access</b><br/>data/ EmployeeDirectory, TicketStore, MarkdownArticleLoader, KnowledgeBase"]
     STORE[("SQLite · JSON · Markdown")]
     P --> AG --> SV --> DA --> STORE
     X["<b>Cross-cutting</b><br/>config/AppConfig · domain/ records + enums · common/Json"]
@@ -175,14 +178,15 @@ classDiagram
 |---------|----------------|-------------|
 | `domain` | Immutable data (Java records, `Serializable` for checkpointing) | `Employee`, `Ticket`, `TicketDraft`, `Decision`, `Intent`, `Confirmation`, `Turn`, `ToolResult`, `KbArticle` |
 | `config` | Load settings: `application.properties` < `.env` < environment variables | `AppConfig` |
-| `data` | Storage interfaces and their implementations | `TicketStore`/`SqliteTicketStore`, `EmployeeDirectory`/`JsonEmployeeDirectory`, `MarkdownArticleLoader` |
+| `data` | Storage interfaces and their implementations | `TicketStore`/`SqliteTicketStore`, `EmployeeDirectory`/`JsonEmployeeDirectory`, `MarkdownArticleLoader`, `KnowledgeBase` (built-in + uploaded articles) |
 | `tickets` | Ticket business rules | `TicketRules` (validation), `TicketService` (create + duplicate check), `CreateOutcome` |
-| `rag` | Retrieval and the knowledge graph | `KnowledgeGraph`, `EntityLinker`, `GraphRetriever`, `KeywordRetriever` (BM25), `HybridRetriever`, `GraphBuilder` |
+| `rag` | Retrieval and the knowledge graph | `KnowledgeGraph`, `EntityLinker`, `GraphRetriever`, `KeywordRetriever` (BM25), `HybridRetriever`, `GraphBuilder`, `GraphStore` (curated graph + overlay), `LiveRetriever` |
+| `knowledge` | Live graph for the UI | `KnowledgeGraphService` (tickets, chats, KB uploads), `GraphView`, `KbUploadResult` |
 | `ai` | LLM access behind interfaces | `OpenAiIntentClassifier`, `OpenAiReplyWriter`, `OpenAiTripleExtractor`, `OpenAiModelFactory`, `Prompts`, `LlmUsage` |
-| `graph` | LangGraph4j workflow | `SupportState`, `DecisionNode`, `KnowledgeNode`, `LookupNode`, `PrepareTicketNode`, `CreateTicketNode`, `RespondNode`, `SupportGraph`, `SupportAgent` |
+| `graph` | LangGraph4j workflow | `SupportState`, `DecisionNode`, `KnowledgeNode`, `LookupNode`, `PrepareTicketNode`, `CreateTicketNode`, `RespondNode`, `SupportGraph`, `SupportAgent`, `ChatObserver` |
 | `guard` | Input/output safety | `InputGuard`, `ReplyGuard` |
 | `observe` | Metrics | `Metrics` |
-| `web`, `cli` | User interfaces | `ChatServer` (+ `index.html`), `ConsoleChat`, `ToolsDemo` |
+| `web`, `cli` | User interfaces | `ChatServer` (+ `index.html`), `GraphApi` (a `WebModule`), `Http`, `ConsoleChat`, `ToolsDemo` |
 | root | Composition root and entry point | `App` |
 
 ---
@@ -205,6 +209,7 @@ flowchart TD
 ```
 
 **Routing functions** (`SupportGraph`):
+
 - `routeByIntent`: if `error` is set, go to `respond`. Otherwise use the intent: `KNOWLEDGE_SEARCH` → `knowledge`,
   `TICKET_LOOKUP` → `lookup`, `TICKET_CREATE` → `prepare_ticket`, `CHITCHAT` → `respond`.
 - `routeAfterPrepare`: go to `create_ticket` only when `prepare_ticket` set the `CREATE` directive. Otherwise go to `respond`.
@@ -384,6 +389,7 @@ flowchart LR
     E -- documented_in --> A
 ```
 `data/graph.json` has **23 nodes and 35 edges**:
+
 - **Components:** VPN, Outlook/Email, Wi-Fi, Laptop, SSO, Corporate password, MFA, Software Center.
 - **Symptoms:** connection drops, mail not syncing, account locked, slow, battery drain.
 - **Events:** password changed/reset, lost phone.
@@ -421,6 +427,98 @@ flowchart LR
 This shows how a graph can be extracted automatically from documents, which is how Graph RAG is usually built. The curated
 `graph.json` is the default because its output is predictable for the demo.
 
+### 10.5 Live Knowledge Graph tab
+
+The web UI has a **Knowledge Graph** tab (`http://localhost:8080/#graph`). It draws the graph with a force-directed layout
+on an HTML canvas, with no extra libraries. Users can search, filter by type, drag, zoom, and click a node to see its
+aliases and connections. The graph changes while the app runs, and each change appears in the UI within a few seconds.
+
+**Four update sources**
+
+```mermaid
+flowchart LR
+    subgraph Sources
+        T["Ticket created<br/>(chat or seed)"]
+        M["Manual edit<br/>(graph tab forms)"]
+        K["KB article upload<br/>(graph tab form)"]
+        C["Chat turn"]
+    end
+    subgraph Backend
+        TS[("SQLite<br/>tickets")]
+        GS["GraphStore<br/>graph.json + overlay"]
+        KB["KnowledgeBase<br/>kb/ + kb_uploads/"]
+        TE["TripleExtractor<br/>(LLM, optional)"]
+        KGS["KnowledgeGraphService"]
+        LR["LiveRetriever"]
+    end
+    T --> TS --> KGS
+    M -- "GraphApi" --> GS
+    K -- "POST /api/kb" --> KGS
+    KGS --> KB
+    KGS -- "documented_in links" --> GS
+    KGS -. triples .-> TE
+    TE -.-> GS
+    C -- "ChatObserver.onTurn" --> KGS -- "Chat node + mentions" --> GS
+    GS -- "retrievalVersion changed" --> LR
+    KB -- "version changed" --> LR
+    LR --> KN["KnowledgeNode<br/>(agent answers use the new graph)"]
+    KGS -- "GET /api/graph" --> UI["Knowledge Graph tab<br/>polls /api/graph/version every 3 s"]
+```
+
+| Source | Graph change | Stored in | Used by the agent's retrieval |
+|--------|--------------|-----------|-------------------------------|
+| Ticket | `ticket:TKT-…` node, `reported_for` edges to entities in the summary (falls back to components of the same category) | Built on the fly from SQLite | No (display only) |
+| Manual edit | Add Component/Symptom/Event nodes, relationships and aliases; delete nodes and edges (curated ones too) | `graph.updates.json` | **Yes** |
+| KB upload | Article node, `documented_in` edges from linked entities, LLM triples if a key is set | `kb_uploads/*.md` + `graph.updates.json` | **Yes** |
+| Chat mention | `chat:<thread>` Conversation node with `mentions` edges. The message text is not stored | `graph.updates.json` | No |
+
+**Overlay persistence.** `GraphStore` loads the curated `graph.json` and applies an overlay
+`{nodes, edges, removed_nodes, removed_edges}` from `GRAPH_UPDATES_FILE`. The overlay is saved atomically (temp file +
+move) after each change. Removing a curated node or edge records its ID in `removed_*`, and re-adding it restores it.
+The curated file is never written, so deleting the overlay and `kb_uploads/` resets the demo.
+
+**Retrieval stays consistent.** `LiveRetriever` wraps the hybrid retriever and rebuilds it only when
+`GraphStore.retrievalVersion()` or `KnowledgeBase.version()` changes. Chat nodes do not change `retrievalVersion`, so
+chatting never triggers a rebuild, and Conversation nodes are excluded from retrieval.
+
+**Live UI.** The browser polls `GET /api/graph/version`, a cheap marker made of the store version, the KB version and a
+hash of the tickets. When the marker changes it fetches `GET /api/graph` and compares it with the previous copy:
+
+- new nodes pulse;
+- updated nodes get a gold border and updated edges are gold dashed lines;
+- every change goes into the **Live updates** feed;
+- the tab shows an unseen-changes badge.
+
+**Show in Knowledge Graph** on a knowledge-search result highlights the linked entities, the graph path and the
+conversation's chat node.
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant UI as Graph tab
+    participant API as GraphApi
+    participant S as KnowledgeGraphService
+    participant KB as KnowledgeBase
+    participant GS as GraphStore
+    participant LR as LiveRetriever
+    U->>UI: Add KB article (title, content)
+    UI->>API: POST /api/kb (application/json)
+    API->>S: addArticle(title, content)
+    S->>KB: add() → kb_uploads/<slug>.md, version++
+    S->>GS: merge(Article node, documented_in edges, LLM triples)
+    GS->>GS: save graph.updates.json, version++
+    API-->>UI: KbUploadResult (linked entities, LLM status)
+    UI->>API: GET /api/graph
+    UI-->>U: New nodes pulse, activity feed updated
+    Note over LR: Next chat question
+    LR->>GS: retrievalVersion changed?
+    LR->>LR: rebuild hybrid retriever (new article is searchable)
+```
+
+**Safety.** The POST endpoints only accept `application/json`, which blocks simple cross-site form posts. Bodies are
+limited to 64 KB and titles/content have length limits. Validation errors return 400 with a message. If the LLM triple
+extraction fails, the upload still succeeds with alias-based links, and the status explains what happened.
+
 ---
 
 ## 11. LLM usage and prompts
@@ -432,6 +530,7 @@ This shows how a graph can be extracted automatically from documents, which is h
 | Extract graph triples | `OpenAiTripleExtractor` | Structured output | `List<Triple>` |
 
 **Prompt rules** (`ai/Prompts`):
+
 - Use only tool results for facts. Never invent ticket IDs, statuses or steps.
 - Label "From the knowledge base / ticket records" separately from "Suggestion".
 - Mention `graph_path` and related `known_issues` where they help.
@@ -519,6 +618,8 @@ flowchart LR
 | Unexpected failure | `SupportAgent` catches everything, so the UI always gets an answer and never a stack trace |
 | Secrets | `OPENAI_API_KEY` only in `.env` or the environment. `.env`, `tickets.db` and `target/` are git-ignored |
 | Network exposure | Web server binds to `127.0.0.1` only |
+| Graph edits from other sites | Graph/KB POST endpoints require `Content-Type: application/json` (415 otherwise), bodies ≤ 64 KB, validated input (400 on errors) |
+| Curated data integrity | Runtime edits go to `graph.updates.json` / `kb_uploads/` (git-ignored); `graph.json` and `kb/` are read-only |
 
 ---
 
@@ -547,7 +648,8 @@ flowchart LR
     E[".env<br/>(local, git-ignored)"] --> M
     V["Environment variables<br/>(highest priority)"] --> M
 ```
-Settings: model, base URL, temperature, retries, timeout, data paths, `KB_TOP_K`, `GRAPH_FILE`, `GRAPH_MAX_HOPS`,
+Settings: model, base URL, temperature, retries, timeout, data paths, `KB_TOP_K`, `GRAPH_FILE`, `GRAPH_UPDATES_FILE`,
+`KB_UPLOADS_DIR`, `GRAPH_MAX_HOPS`,
 `GRAPH_WEIGHT`, `KEYWORD_WEIGHT`, `MAX_INPUT_CHARS` and `SERVER_PORT`. No values are hard-coded in the logic.
 See the README for the full table.
 
@@ -562,6 +664,10 @@ flowchart LR
         RT["RetrievalTest<br/>graph finds root cause,<br/>keyword misses it, hybrid"]
         GBT["GraphBuilderTest<br/>triples → graph"]
         GT["GuardsTest<br/>injection, redaction"]
+        GST["GraphStoreTest (5)<br/>overlay persistence, remove/restore,<br/>aliases, validation"]
+    end
+    subgraph Live["Live graph"]
+        KGST["KnowledgeGraphServiceTest (4)<br/>tickets linked, chats kept out of retrieval,<br/>KB upload searchable, agent records chats"]
     end
     subgraph Flow["Agent flow (fake LLM)"]
         SGT["SupportGraphTest (10)<br/>routing, memory, missing fields,<br/>confirm yes/no, duplicates, topic change,<br/>thread isolation, errors, guards"]
@@ -570,12 +676,14 @@ flowchart LR
         OAT["OpenAiWiringTest<br/>local fake OpenAI server:<br/>JSON-schema request, prompt vars,<br/>tokens, reply contents"]
     end
 ```
-- **22 tests**, all offline: no API key and no network needed. Run them with `mvn test`.
+- **31 tests**, all offline: no API key and no network needed. Run them with `mvn test`.
 - The LLM sits behind interfaces, so flow tests use `ScriptedClassifier` and `RecordingWriter` fakes, and each test can
   assert exactly what the reply writer received.
 - The real OpenAI classes are tested against a local HTTP server that imitates the OpenAI API.
 - Manual smoke tests: `/api/health`, a blocked injection prompt, the friendly error with an invalid key, CLI commands,
   and `--demo-tools` output (`samples/tool_outputs.json`).
+- The Knowledge Graph tab was tested in headless Chrome with a script that checks the forms, KB upload, node selection,
+  deletes, the live updates feed, the badge, and that a chat shows up as a new node.
 
 ---
 
@@ -594,6 +702,8 @@ flowchart TB
     M1 & M2 & M4 --> OAI[("OpenAI API")]
     M1 & M2 & M3 & M4 --> DATA
 ```
+Runtime files: `data/tickets.db`, `data/graph.updates.json` and `data/kb_uploads/` are created on first use and are git-ignored.
+
 Build: `mvn -q package` runs the tests and produces a single shaded jar. The only requirement is Java 17+; there is no
 Docker and no cloud deployment (the evaluation doc requires neither).
 
@@ -625,7 +735,7 @@ Docker and no cloud deployment (the evaluation doc requires neither).
 | M5/M6: Router pattern, SOLID agent design | `DecisionNode` + one class per node |
 | M6: MCP lab (IT-helpdesk tools: classify, priority, tickets) | Ticket categories and priorities, lookup/create tools |
 | M6: Production-grade agents (guardrails, observability, retries) | `InputGuard`, `ReplyGuard`, `Metrics`, logging, retry/timeout |
-| M7: Knowledge Graphs & Graph RAG | `KnowledgeGraph`, `EntityLinker`, `GraphRetriever`, `GraphBuilder` |
+| M7: Knowledge Graphs & Graph RAG | `KnowledgeGraph`, `EntityLinker`, `GraphRetriever`, `GraphBuilder`, live graph (`GraphStore`, `KnowledgeGraphService`, Knowledge Graph tab) |
 | M7: Config / `.env` / engineering practices | `AppConfig`, `.env.example`, git hygiene, tests |
 
 ---
@@ -653,5 +763,7 @@ Docker and no cloud deployment (the evaluation doc requires neither).
 | In-memory graph | A Neo4j `Retriever` implementation for a large KB |
 | Duplicate detection is per category only | Semantic similarity between summaries |
 | No authentication (the employee ID is trusted) | SSO / OAuth identity |
+| Anyone using the local UI can edit the graph, with no review or audit | Role-based edits for IT staff, an audit log, an approval queue for LLM triples |
+| The UI polls every 3 s | Server-sent events or WebSockets |
 | No ticket update or close | More tools and intents |
 | Java, while the brief prefers Python | The Python version (`~/it-support-agent`) is available if required |

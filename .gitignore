@@ -2,6 +2,8 @@ target/
 .env
 data/tickets.db
 data/graph.generated.json
+data/graph.updates.json
+data/kb_uploads/
 *.log
 .idea/
 *.iml

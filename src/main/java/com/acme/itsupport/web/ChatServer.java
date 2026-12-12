@@ -10,7 +10,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -19,6 +18,7 @@ import java.util.concurrent.Executors;
 /**
  * Minimal web UI using the JDK's built-in HTTP server.
  * GET / (chat page), POST /api/chat {threadId, message}, GET /api/metrics, GET /api/health.
+ * Extra routes (e.g. the knowledge graph API) are added through {@link WebModule}s.
  */
 public class ChatServer {
 
@@ -27,13 +27,16 @@ public class ChatServer {
     private final SupportAgent agent;
     private final HttpServer server;
 
-    public ChatServer(SupportAgent agent, int port) throws IOException {
+    public ChatServer(SupportAgent agent, int port, WebModule... modules) throws IOException {
         this.agent = agent;
         this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         server.createContext("/", this::page);
         server.createContext("/api/chat", this::chat);
         server.createContext("/api/metrics", ex -> send(ex, 200, "application/json", Json.write(agent.metrics())));
         server.createContext("/api/health", ex -> send(ex, 200, "application/json", "{\"status\":\"ok\"}"));
+        for (WebModule module : modules) {
+            module.register(server);
+        }
         server.setExecutor(Executors.newFixedThreadPool(4));
     }
 
@@ -72,11 +75,6 @@ public class ChatServer {
     }
 
     private static void send(HttpExchange ex, int status, String contentType, String body) throws IOException {
-        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        ex.getResponseHeaders().set("Content-Type", contentType);
-        ex.sendResponseHeaders(status, bytes.length);
-        try (OutputStream out = ex.getResponseBody()) {
-            out.write(bytes);
-        }
+        Http.send(ex, status, contentType, body);
     }
 }

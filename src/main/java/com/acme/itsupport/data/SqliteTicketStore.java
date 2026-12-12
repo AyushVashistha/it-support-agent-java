@@ -51,6 +51,11 @@ public class SqliteTicketStore implements TicketStore {
     }
 
     @Override
+    public List<Ticket> findAll() {
+        return query("SELECT " + COLUMNS + " FROM tickets ORDER BY ticket_id");
+    }
+
+    @Override
     public synchronized Ticket save(String employeeId, String category, String summary, String priority) {
         try (Connection c = connect()) {
             String id = "TKT-" + nextTicketNumber(c);
@@ -105,9 +110,11 @@ public class SqliteTicketStore implements TicketStore {
         }
     }
 
-    private List<Ticket> query(String sql, String param) {
+    private List<Ticket> query(String sql, String... params) {
         try (Connection c = connect(); PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setString(1, param);
+            for (int i = 0; i < params.length; i++) {
+                ps.setString(i + 1, params[i]);
+            }
             List<Ticket> tickets = new ArrayList<>();
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

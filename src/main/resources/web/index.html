@@ -4,13 +4,19 @@
 <meta charset="utf-8">
 <title>ACME IT Support Assistant</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f4f6fa; color: #1d2433; }
   header { background: #1f3b73; color: #fff; padding: 12px 20px; display: flex; align-items: center; gap: 16px; }
   header h1 { font-size: 18px; margin: 0; flex: 1; }
   header button { background: #fff; color: #1f3b73; border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
-  main { display: grid; grid-template-columns: 1fr 420px; gap: 16px; padding: 16px; height: calc(100vh - 54px); }
+  nav { display: flex; gap: 4px; }
+  nav button.tab { background: transparent; color: #c9d5f0; border: 1px solid transparent; }
+  nav button.tab.active { background: #fff; color: #1f3b73; }
+  .badge { background: #f2b01e; color: #1d2433; border-radius: 9px; padding: 0 6px; font-size: 11px; margin-left: 4px; }
+  main { display: none; grid-template-columns: 1fr 420px; gap: 16px; padding: 16px; height: calc(100vh - 54px); }
+  main.active { display: grid; }
   .panel { background: #fff; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); display: flex; flex-direction: column; min-height: 0; }
   #messages { flex: 1; overflow-y: auto; padding: 16px; }
   .msg { max-width: 80%; margin: 8px 0; padding: 10px 14px; border-radius: 12px; line-height: 1.45; white-space: pre-wrap; }
@@ -32,15 +38,47 @@
   details pre { white-space: pre-wrap; font-size: 11px; background: #f7f8fb; padding: 6px; border-radius: 6px; }
   table { width: 100%; border-collapse: collapse; }
   td { padding: 2px 0; } td:last-child { text-align: right; font-weight: 600; }
+  /* Knowledge graph tab */
+  #graphView { grid-template-columns: 1fr 380px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid #e3e7ef; font-size: 13px; }
+  .toolbar input { padding: 6px 8px; border: 1px solid #c8d1e6; border-radius: 6px; width: 200px; }
+  .toolbar button, .small { border: 1px solid #c8d1e6; background: #fff; border-radius: 6px; padding: 5px 10px; cursor: pointer; font-size: 12px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #e3e7ef; border-radius: 12px; padding: 2px 8px; cursor: pointer; user-select: none; font-size: 12px; }
+  .chip.off { opacity: .35; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  #kgWrap { position: relative; flex: 1; min-height: 0; }
+  #kgCanvas { width: 100%; height: 100%; display: block; cursor: grab; }
+  #kgBanner { position: absolute; left: 12px; bottom: 12px; right: 12px; background: #fff7e0; border: 1px solid #f2b01e; border-radius: 8px; padding: 6px 10px; font-size: 12px; display: none; }
+  #kgStats { margin-left: auto; color: #6b7385; }
+  .live { color: #2e9e6b; font-weight: 600; }
+  #graphView aside label { display: block; font-size: 12px; color: #4a5368; margin-top: 6px; }
+  #graphView aside input, #graphView aside select, #graphView aside textarea { width: 100%; padding: 6px 8px; border: 1px solid #c8d1e6; border-radius: 6px; font: inherit; font-size: 13px; }
+  #graphView aside textarea { min-height: 90px; resize: vertical; }
+  #graphView aside form { display: block; border: 0; padding: 0; }
+  #graphView aside form button { margin-top: 8px; padding: 6px 14px; background: #1f3b73; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .status { font-size: 12px; margin-top: 4px; min-height: 16px; }
+  .ok { color: #2e7d32; }
+  .src { font-size: 11px; border-radius: 8px; padding: 1px 6px; background: #eef1f7; color: #4a5368; }
+  .src.updated { background: #fff1c9; color: #7a5800; }
+  .nb { display: flex; justify-content: space-between; gap: 6px; padding: 3px 0; border-bottom: 1px dashed #eef1f7; }
+  .nb a { color: #1f3b73; cursor: pointer; }
+  .x { border: 0; background: none; color: #b3261e; cursor: pointer; font-size: 14px; padding: 0 4px; }
+  #kgActivity .act { padding: 3px 0; border-bottom: 1px dashed #eef1f7; }
+  .add { color: #2e7d32; font-weight: 700; } .del { color: #b3261e; font-weight: 700; }
 </style>
 </head>
 <body>
 <header>
   <h1>ACME IT Support Assistant <span class="muted" style="color:#c9d5f0;font-size:13px">LangGraph4j · Graph RAG</span></h1>
+  <nav>
+    <button class="tab active" data-view="chatView">Chat</button>
+    <button class="tab" data-view="graphView">Knowledge Graph <span id="kgBadge" class="badge" hidden></span></button>
+  </nav>
   <span id="employee">Not identified</span>
   <button id="reset" title="Start a new conversation">New chat</button>
 </header>
-<main>
+<main id="chatView" class="active">
   <section class="panel">
     <div id="messages"></div>
     <div id="examples"></div>
@@ -54,6 +92,59 @@
     <div id="tools" class="muted">No tool calls yet.</div>
     <h2>Metrics</h2>
     <div id="metrics"></div>
+  </aside>
+</main>
+<main id="graphView">
+  <section class="panel">
+    <div class="toolbar">
+      <input id="kgSearch" placeholder="Search nodes… (Enter to focus)">
+      <span id="kgFilters"></span>
+      <button id="kgFit" title="Fit the whole graph in view">Fit</button>
+      <button id="kgShake" title="Re-run the layout">Re-layout</button>
+      <span id="kgStats"></span>
+    </div>
+    <div id="kgWrap">
+      <canvas id="kgCanvas"></canvas>
+      <div id="kgBanner"></div>
+    </div>
+  </section>
+  <aside class="panel">
+    <h2>Selected</h2>
+    <div id="kgDetails" class="muted">Click a node to see its details and connections. Drag to move, scroll to zoom, drag the background to pan.</div>
+
+    <h2>Live updates</h2>
+    <div id="kgActivity" class="muted">Changes from tickets, chats, KB uploads and manual edits appear here.</div>
+
+    <h2>Add a node</h2>
+    <form id="kgNodeForm">
+      <div class="row2">
+        <div><label>Label</label><input name="label" placeholder="e.g. Zoom" required></div>
+        <div><label>Type</label><select name="type"><option>Component</option><option>Symptom</option><option>Event</option></select></div>
+      </div>
+      <div class="row2">
+        <div><label>Ticket category</label><select name="category"><option value="">(none)</option></select></div>
+        <div><label>Aliases (comma separated)</label><input name="aliases" placeholder="zoom meeting, video call"></div>
+      </div>
+      <button>Add node</button><div class="status"></div>
+    </form>
+
+    <h2>Add a relationship</h2>
+    <form id="kgEdgeForm">
+      <label>From</label><select name="from"></select>
+      <div class="row2">
+        <div><label>Relation</label><input name="relation" list="kgRelations" placeholder="depends_on" required></div>
+        <div><label>To</label><select name="to"></select></div>
+      </div>
+      <datalist id="kgRelations"></datalist>
+      <button>Add edge</button><div class="status"></div>
+    </form>
+
+    <h2>Add a KB article</h2>
+    <form id="kgKbForm">
+      <label>Title</label><input name="title" placeholder="e.g. Zoom screen sharing fails on VPN" required>
+      <label>Content (Markdown)</label><textarea name="content" placeholder="Steps, causes, fixes… Mentioned systems/symptoms are linked automatically." required></textarea>
+      <button>Add article</button><div class="status"></div>
+    </form>
   </aside>
 </main>
 <script>
@@ -109,7 +200,7 @@ function renderTools(results) {
     const data = JSON.parse(r.json);
     let body = "";
     if (!r.ok) body = `<div class="error">${escapeHtml(data.error || "failed")}</div>`;
-    else if (r.tool === "knowledge_search") body = renderKnowledge(data);
+    else if (r.tool === "knowledge_search") body = renderKnowledge(data) + '<button class="small" onclick="showTab(\'graphView\'); fitTo(kg.highlight)">Show in Knowledge Graph</button>';
     else if (r.tool === "ticket_lookup") body = data.tickets.length
         ? data.tickets.map(t => `<div class="card">${t.ticket_id} · ${escapeHtml(t.summary)} <span class="muted">(${t.status}, ${t.priority})</span></div>`).join("")
         : "<span class='muted'>No tickets found.</span>";
@@ -133,11 +224,13 @@ async function send(text) {
     pending.innerHTML = format(data.reply);
     if (data.employee) $("employee").textContent = data.employee;
     renderTools(data.tool_results);
+    highlightFromReply(data.tool_results);
   } catch (e) {
     pending.innerHTML = "Could not reach the server: " + escapeHtml(String(e));
     pending.classList.add("blocked");
   }
   refreshMetrics();
+  pollGraph();
 }
 
 $("form").addEventListener("submit", e => {
@@ -162,6 +255,379 @@ for (const ex of examples) {
 }
 addMessage("assistant", "Hi! I'm the ACME IT Support Assistant. I can answer IT questions from the knowledge base, check your tickets, or raise a new ticket.");
 refreshMetrics();
+
+// ================= Knowledge Graph tab =================
+const COLORS = { Component: "#3b6fd8", Symptom: "#e0703a", Event: "#8e44ad", Article: "#2e9e6b", Ticket: "#c0392b", Conversation: "#7f8c8d" };
+const RADIUS = { Component: 12, Symptom: 10, Event: 10, Article: 9, Ticket: 8, Conversation: 8 };
+const TYPE_NAMES = { Conversation: "Chat" };
+const UPDATED = new Set(["manual", "kb_upload", "chat", "edited"]);
+const CATEGORIES = ["vpn", "email", "laptop", "network", "software", "access", "other"];
+const kg = {
+  nodes: new Map(), edges: [], version: null, view: { x: 0, y: 0, k: 1 }, alpha: 0,
+  hover: null, selected: null, drag: null, hiddenTypes: new Set(), search: "",
+  highlight: new Set(), highlightEdges: new Set(), unseen: 0, activity: [], needsFit: true, loading: false
+};
+const canvas = $("kgCanvas"), ctx = canvas.getContext("2d");
+const edgeKey = e => e.from + "|" + e.relation + "|" + e.to;
+const typeName = t => TYPE_NAMES[t] || t;
+
+function showTab(view) {
+  document.querySelectorAll("nav .tab").forEach(b => b.classList.toggle("active", b.dataset.view === view));
+  document.querySelectorAll("main").forEach(m => m.classList.toggle("active", m.id === view));
+  if (view === "graphView") {
+    kg.unseen = 0; $("kgBadge").hidden = true; resizeCanvas();
+    if (kg.needsFit && kg.nodes.size) { fitTo(); kg.needsFit = false; }
+  }
+}
+document.querySelectorAll("nav .tab").forEach(b => b.onclick = () => {
+  showTab(b.dataset.view);
+  history.replaceState(null, "", b.dataset.view === "graphView" ? "#graph" : "#");
+});
+
+async function api(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+async function pollGraph() {
+  if (kg.loading) return;
+  kg.loading = true;
+  try {
+    const { version } = await (await fetch("/api/graph/version")).json();
+    if (version !== kg.version) await loadGraph();
+  } catch (e) { $("kgStats").innerHTML = "<span class='error'>offline</span>"; }
+  finally { kg.loading = false; }
+}
+
+async function loadGraph() {
+  const data = await (await fetch("/api/graph")).json();
+  const first = kg.version === null;
+  const prev = new Map([...kg.nodes].map(([id, n]) => [id, n.data])), prevEdges = new Set(kg.edges.map(edgeKey));
+  const next = new Map();
+  for (const n of data.nodes) {
+    const old = kg.nodes.get(n.id);
+    next.set(n.id, old ? Object.assign(old, { data: n }) : { id: n.id, data: n, x: NaN, y: NaN, vx: 0, vy: 0, born: first ? 0 : performance.now() });
+  }
+  const edges = data.edges.filter(e => next.has(e.from) && next.has(e.to));
+  for (const node of next.values()) {
+    if (!isNaN(node.x)) continue;
+    const e = edges.find(e => (e.from === node.id && !isNaN(next.get(e.to).x)) || (e.to === node.id && !isNaN(next.get(e.from).x)));
+    const anchor = e ? next.get(e.from === node.id ? e.to : e.from) : { x: 0, y: 0 };
+    const spread = e ? 60 : (first ? 300 : 150);
+    node.x = anchor.x + (Math.random() - .5) * spread; node.y = anchor.y + (Math.random() - .5) * spread;
+  }
+  if (!first) recordActivity(prev, next, prevEdges, edges);
+  kg.nodes = next; kg.edges = edges; kg.version = data.version;
+  if (kg.selected && !next.has(kg.selected)) kg.selected = null;
+  if (first) {
+    kg.alpha = 1; for (let i = 0; i < 400; i++) tick();
+    if ($("graphView").classList.contains("active")) { fitTo(); kg.needsFit = false; }
+  } else kg.alpha = Math.max(kg.alpha, .3);
+  renderFilters(); renderStats(); fillSelects(); renderDetails();
+}
+
+function recordActivity(prev, next, prevEdges, edges) {
+  const items = [];
+  const label = d => `${escapeHtml(d.label)} <span class="muted">(${typeName(d.type)}, ${escapeHtml(d.source)})</span>`;
+  for (const [id, n] of next) if (!prev.has(id)) items.push(`<span class="add">＋</span> ${label(n.data)}`);
+  for (const [id, d] of prev) if (!next.has(id)) items.push(`<span class="del">－</span> ${label(d)}`);
+  for (const [id, n] of next) {
+    const old = prev.get(id);
+    if (!old) continue;
+    const added = n.data.aliases.filter(a => !old.aliases.includes(a));
+    if (added.length) items.push(`<span class="add">✎</span> ${label(n.data)} alias ${added.map(a => `<span class="tag">${escapeHtml(a)}</span>`).join("")}`);
+    if (n.data.type === "Ticket" && old.detail !== n.data.detail) items.push(`<span class="add">✎</span> ${label(n.data)}: ${escapeHtml(n.data.detail)}`);
+  }
+  const nameOf = id => escapeHtml(next.get(id)?.data.label || prev.get(id)?.label || id);
+  const nextKeys = new Set(edges.map(edgeKey));
+  for (const e of edges) if (!prevEdges.has(edgeKey(e))) items.push(`<span class="add">＋</span> ${nameOf(e.from)} <i>${escapeHtml(e.relation)}</i> ${nameOf(e.to)}`);
+  for (const k of prevEdges) if (!nextKeys.has(k)) { const [f, r, t] = k.split("|"); items.push(`<span class="del">－</span> ${nameOf(f)} <i>${escapeHtml(r)}</i> ${nameOf(t)}`); }
+  if (!items.length) return;
+  const time = new Date().toLocaleTimeString();
+  kg.activity = items.slice(0, 12).map(i => `<div class="act">${i} <span class="muted">· ${time}</span></div>`).concat(kg.activity).slice(0, 40);
+  $("kgActivity").classList.remove("muted");
+  $("kgActivity").innerHTML = kg.activity.join("");
+  if (!$("graphView").classList.contains("active")) { kg.unseen += items.length; $("kgBadge").textContent = kg.unseen; $("kgBadge").hidden = false; }
+}
+
+
+// ---- layout: simple force simulation (repulsion + springs + gravity) ----
+function visible(n) { return !kg.hiddenTypes.has(n.data.type); }
+function tick() {
+  const nodes = [...kg.nodes.values()].filter(visible);
+  const a = kg.alpha;
+  for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+    const p = nodes[i], q = nodes[j];
+    let dx = p.x - q.x, dy = p.y - q.y, d2 = dx * dx + dy * dy;
+    if (d2 < 1) { dx = Math.random(); dy = Math.random(); d2 = 1; }
+    if (d2 > 360000) continue;
+    const f = 4200 / d2 * a, d = Math.sqrt(d2);
+    p.vx += dx / d * f; p.vy += dy / d * f; q.vx -= dx / d * f; q.vy -= dy / d * f;
+  }
+  for (const e of kg.edges) {
+    const p = kg.nodes.get(e.from), q = kg.nodes.get(e.to);
+    if (!visible(p) || !visible(q)) continue;
+    const dx = q.x - p.x, dy = q.y - p.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+    const f = (d - 115) * 0.03 * a;
+    p.vx += dx / d * f; p.vy += dy / d * f; q.vx -= dx / d * f; q.vy -= dy / d * f;
+  }
+  for (const n of nodes) {
+    n.vx -= n.x * 0.006 * a; n.vy -= n.y * 0.006 * a;
+    if (kg.drag && kg.drag.node === n) { n.vx = n.vy = 0; continue; }
+    n.vx *= 0.6; n.vy *= 0.6; n.x += n.vx; n.y += n.vy;
+  }
+  kg.alpha *= 0.99;
+}
+
+// ---- drawing ----
+function resizeCanvas() {
+  const dpr = window.devicePixelRatio || 1, r = canvas.getBoundingClientRect();
+  if (canvas.width !== Math.round(r.width * dpr) || canvas.height !== Math.round(r.height * dpr)) {
+    canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+  }
+}
+function neighbours(id) {
+  const s = new Set([id]);
+  for (const e of kg.edges) { if (e.from === id) s.add(e.to); if (e.to === id) s.add(e.from); }
+  return s;
+}
+function shape(n, r) {
+  ctx.beginPath();
+  if (n.data.type === "Article") ctx.rect(n.x - r, n.y - r, r * 2, r * 2);
+  else if (n.data.type === "Ticket") { ctx.moveTo(n.x, n.y - r - 2); ctx.lineTo(n.x + r + 2, n.y); ctx.lineTo(n.x, n.y + r + 2); ctx.lineTo(n.x - r - 2, n.y); ctx.closePath(); }
+  else ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+}
+function draw() {
+  if (!$("graphView").classList.contains("active")) return;
+  resizeCanvas();
+  const dpr = window.devicePixelRatio || 1, { x, y, k } = kg.view;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * x, dpr * y);
+  const focus = kg.hover || kg.selected, near = focus ? neighbours(focus) : null;
+  const term = kg.search.toLowerCase();
+  const matches = n => term && (n.data.label.toLowerCase().includes(term) || n.data.aliases.some(a => a.includes(term)));
+
+  for (const e of kg.edges) {
+    const p = kg.nodes.get(e.from), q = kg.nodes.get(e.to);
+    if (!visible(p) || !visible(q)) continue;
+    const incident = focus && (e.from === focus || e.to === focus);
+    const hot = kg.highlightEdges.has(e.from + "|" + e.to) || kg.highlightEdges.has(e.to + "|" + e.from);
+    ctx.globalAlpha = focus && !incident ? 0.12 : 1;
+    ctx.strokeStyle = hot ? "#f28c1e" : e.source === "tickets" ? "#e8b4b0" : UPDATED.has(e.source) ? "#e0a800" : "#b7c0d4";
+    ctx.lineWidth = (hot ? 3 : incident ? 2 : 1.2) / Math.sqrt(k);
+    ctx.setLineDash(UPDATED.has(e.source) ? [5, 4] : []);
+    const dx = q.x - p.x, dy = q.y - p.y, d = Math.sqrt(dx * dx + dy * dy) || 1, rq = (RADIUS[q.data.type] || 9) + 3;
+    const ex = q.x - dx / d * rq, ey = q.y - dy / d * rq;
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(ex, ey); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(ex, ey);
+    ctx.lineTo(ex - dx / d * 7 - dy / d * 3.5, ey - dy / d * 7 + dx / d * 3.5);
+    ctx.lineTo(ex - dx / d * 7 + dy / d * 3.5, ey - dy / d * 7 - dx / d * 3.5);
+    ctx.closePath(); ctx.fillStyle = ctx.strokeStyle; ctx.fill();
+    if (incident || hot || k > 1.8) {
+      ctx.font = `${10 / Math.sqrt(k)}px system-ui`; ctx.fillStyle = "#6b7385"; ctx.textAlign = "center";
+      ctx.fillText(e.relation, (p.x + q.x) / 2, (p.y + q.y) / 2 - 3);
+    }
+  }
+  const now = performance.now();
+  for (const n of kg.nodes.values()) {
+    if (!visible(n)) continue;
+    const r = RADIUS[n.data.type] || 9;
+    ctx.globalAlpha = near && !near.has(n.id) ? 0.15 : 1;
+    if (kg.highlight.has(n.id)) { shape(n, r + 7); ctx.fillStyle = "rgba(242,140,30,.35)"; ctx.fill(); }
+    if (n.born && now - n.born < 6000) {
+      const t = (now - n.born) % 1200 / 1200;
+      shape(n, r + 4 + t * 14); ctx.strokeStyle = `rgba(242,176,30,${1 - t})`; ctx.lineWidth = 2; ctx.stroke();
+    }
+    shape(n, r); ctx.fillStyle = COLORS[n.data.type] || "#999"; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = UPDATED.has(n.data.source) ? "#f2b01e" : "#fff"; ctx.stroke();
+    if (n.id === kg.selected || matches(n)) { shape(n, r + 3); ctx.strokeStyle = "#1d2433"; ctx.lineWidth = 2; ctx.stroke(); }
+    if (k > 0.55 || (near && near.has(n.id)) || matches(n)) {
+      const text = n.data.label.length > 30 ? n.data.label.slice(0, 29) + "…" : n.data.label;
+      ctx.font = `${(n.id === focus ? 600 : 400)} ${11 / Math.sqrt(k)}px system-ui`; ctx.textAlign = "center";
+      ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.strokeText(text, n.x, n.y + r + 13);
+      ctx.fillStyle = "#1d2433"; ctx.fillText(text, n.x, n.y + r + 13);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+function loop() { if (kg.alpha > 0.005) tick(); draw(); requestAnimationFrame(loop); }
+
+// ---- interaction ----
+function toWorld(ev) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (ev.clientX - r.left - kg.view.x) / kg.view.k, y: (ev.clientY - r.top - kg.view.y) / kg.view.k };
+}
+function hit(ev) {
+  const p = toWorld(ev); let best = null, bestD = Infinity;
+  for (const n of kg.nodes.values()) {
+    if (!visible(n)) continue;
+    const d = Math.hypot(n.x - p.x, n.y - p.y);
+    if (d < (RADIUS[n.data.type] || 9) + 8 / kg.view.k && d < bestD) { best = n; bestD = d; }
+  }
+  return best;
+}
+canvas.addEventListener("mousedown", ev => {
+  const n = hit(ev);
+  kg.drag = n ? { node: n, moved: false } : { pan: true, sx: ev.clientX, sy: ev.clientY, vx: kg.view.x, vy: kg.view.y, moved: false };
+  canvas.style.cursor = "grabbing";
+});
+window.addEventListener("mousemove", ev => {
+  const d = kg.drag;
+  if (d && d.node) { const p = toWorld(ev); d.node.x = p.x; d.node.y = p.y; d.moved = true; kg.alpha = Math.max(kg.alpha, .3); }
+  else if (d && d.pan) { kg.view.x = d.vx + ev.clientX - d.sx; kg.view.y = d.vy + ev.clientY - d.sy; d.moved = d.moved || Math.abs(ev.clientX - d.sx) + Math.abs(ev.clientY - d.sy) > 3; }
+  else if (ev.target === canvas) { const n = hit(ev); kg.hover = n ? n.id : null; canvas.style.cursor = n ? "pointer" : "grab"; }
+});
+window.addEventListener("mouseup", () => {
+  const d = kg.drag; kg.drag = null; canvas.style.cursor = "grab";
+  if (!d) return;
+  if (d.node && !d.moved) select(d.node.id);
+  if (d.pan && !d.moved) select(null);
+});
+canvas.addEventListener("mouseleave", () => { kg.hover = null; });
+canvas.addEventListener("wheel", ev => {
+  ev.preventDefault();
+  const r = canvas.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  const k = Math.min(4, Math.max(0.2, kg.view.k * Math.exp(-ev.deltaY * 0.0015)));
+  kg.view.x = mx - (mx - kg.view.x) * k / kg.view.k; kg.view.y = my - (my - kg.view.y) * k / kg.view.k; kg.view.k = k;
+}, { passive: false });
+
+function fitTo(ids) {
+  resizeCanvas();
+  const list = [...kg.nodes.values()].filter(n => visible(n) && (!ids || !ids.size || ids.has(n.id)));
+  if (!list.length) return;
+  const r = canvas.getBoundingClientRect(), pad = 60;
+  const xs = list.map(n => n.x), ys = list.map(n => n.y);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const k = Math.min(2, (r.width - pad * 2) / Math.max(maxX - minX, 1), (r.height - pad * 2) / Math.max(maxY - minY, 1));
+  kg.view.k = Math.max(0.2, k);
+  kg.view.x = r.width / 2 - (minX + maxX) / 2 * kg.view.k; kg.view.y = r.height / 2 - (minY + maxY) / 2 * kg.view.k;
+}
+$("kgFit").onclick = () => fitTo();
+$("kgShake").onclick = () => { kg.alpha = 1; };
+$("kgSearch").addEventListener("input", e => { kg.search = e.target.value.trim(); });
+$("kgSearch").addEventListener("keydown", e => {
+  if (e.key !== "Enter" || !kg.search) return;
+  const t = kg.search.toLowerCase();
+  const n = [...kg.nodes.values()].find(n => n.data.label.toLowerCase().includes(t) || n.data.aliases.some(a => a.includes(t)));
+  if (n) { select(n.id); fitTo(neighbours(n.id)); }
+});
+
+// ---- side panel ----
+function renderFilters() {
+  const counts = {};
+  for (const n of kg.nodes.values()) counts[n.data.type] = (counts[n.data.type] || 0) + 1;
+  $("kgFilters").innerHTML = Object.keys(COLORS).map(t =>
+    `<span class="chip ${kg.hiddenTypes.has(t) ? "off" : ""}" data-type="${t}" title="Show/hide"><span class="dot" style="background:${COLORS[t]}"></span>${typeName(t)} ${counts[t] || 0}</span>`).join(" ");
+  $("kgFilters").querySelectorAll(".chip").forEach(c => c.onclick = () => {
+    const t = c.dataset.type; kg.hiddenTypes.has(t) ? kg.hiddenTypes.delete(t) : kg.hiddenTypes.add(t); kg.alpha = Math.max(kg.alpha, .4); renderFilters();
+  });
+}
+function renderStats() {
+  const updated = [...kg.nodes.values()].filter(n => UPDATED.has(n.data.source)).length;
+  $("kgStats").innerHTML = `${kg.nodes.size} nodes · ${kg.edges.length} edges · ${updated} updated · <span class="live">● live</span>`;
+}
+function fillSelects() {
+  const options = [...kg.nodes.values()].filter(n => n.data.editable && n.data.type !== "Conversation")
+    .sort((a, b) => a.data.label.localeCompare(b.data.label))
+    .map(n => `<option value="${escapeHtml(n.id)}">${escapeHtml(n.data.label)} (${typeName(n.data.type)})</option>`).join("");
+  for (const name of ["from", "to"]) {
+    const sel = $("kgEdgeForm").elements[name], keep = sel.value;
+    sel.innerHTML = options; if (keep) sel.value = keep;
+  }
+  const relations = [...new Set(kg.edges.map(e => e.relation))].sort();
+  $("kgRelations").innerHTML = relations.map(r => `<option value="${escapeHtml(r)}">`).join("");
+}
+function select(id) { kg.selected = id; renderDetails(); }
+function renderDetails() {
+  const box = $("kgDetails"), n = kg.selected && kg.nodes.get(kg.selected);
+  if (!n) { box.className = "muted"; box.innerHTML = "Click a node to see its details and connections. Drag to move, scroll to zoom, drag the background to pan."; return; }
+  const d = n.data, updated = UPDATED.has(d.source);
+  let html = `<div class="card"><b>${escapeHtml(d.label)}</b> <span class="tag" style="background:${COLORS[d.type]};color:#fff">${typeName(d.type)}</span>
+    <span class="src ${updated ? "updated" : ""}">${escapeHtml(d.source)}</span>
+    <div class="muted" style="margin-top:4px">id: ${escapeHtml(d.id)}${d.category ? " · category: " + escapeHtml(d.category) : ""}</div>`;
+  if (d.detail) html += `<div style="margin-top:4px">${escapeHtml(d.detail)}</div>`;
+  if (d.aliases.length) html += `<div style="margin-top:4px">${d.aliases.map(a => `<span class="tag">${escapeHtml(a)}</span>`).join("")}</div>`;
+  const links = kg.edges.filter(e => e.from === d.id || e.to === d.id);
+  html += `<div style="margin-top:8px"><b>${links.length} connection(s)</b></div>`;
+  for (const e of links) {
+    const out = e.from === d.id, other = kg.nodes.get(out ? e.to : e.from);
+    html += `<div class="nb"><span>${out ? "→" : "←"} <i>${escapeHtml(e.relation)}</i> <a data-go="${escapeHtml(other.id)}">${escapeHtml(other.data.label)}</a></span>
+      ${e.editable ? `<button class="x" title="Delete this relationship" data-edge="${escapeHtml(JSON.stringify({ from: e.from, relation: e.relation, to: e.to }))}">×</button>` : ""}</div>`;
+  }
+  if (d.editable && !["Article", "Conversation"].includes(d.type)) {
+    html += `<div class="row2" style="margin-top:8px"><input id="kgAlias" placeholder="new alias, e.g. anyconnect"><button class="small" id="kgAliasBtn">Add alias</button></div>`;
+  }
+  if (d.editable) html += `<button class="small" id="kgDelete" style="margin-top:8px;color:#b3261e">Delete node</button>`;
+  else html += `<div class="muted" style="margin-top:6px">Ticket nodes are generated live from the ticket database and can't be edited here.</div>`;
+  html += `<div class="status" id="kgDetailStatus"></div></div>`;
+  box.className = ""; box.innerHTML = html;
+  box.querySelectorAll("[data-go]").forEach(a => a.onclick = () => { select(a.dataset.go); fitTo(neighbours(a.dataset.go)); });
+  box.querySelectorAll("[data-edge]").forEach(b => b.onclick = () => mutate(() => api("/api/graph/edges/delete", JSON.parse(b.dataset.edge)), $("kgDetailStatus")));
+  if ($("kgAliasBtn")) $("kgAliasBtn").onclick = () => mutate(() => api("/api/graph/aliases", { id: d.id, alias: $("kgAlias").value }), $("kgDetailStatus"));
+  if ($("kgDelete")) $("kgDelete").onclick = () => {
+    if (confirm(`Delete "${d.label}" and its relationships? ${d.source === "curated" ? "(graph.json is not changed; this is stored as an update)" : ""}`))
+      mutate(() => api("/api/graph/nodes/delete", { id: d.id }), $("kgDetailStatus"));
+  };
+}
+async function mutate(call, statusEl, okText) {
+  statusEl.className = "status muted"; statusEl.textContent = "Saving…";
+  try {
+    const result = await call();
+    statusEl.className = "status ok"; statusEl.textContent = okText ? okText(result) : "Saved ✓";
+    await loadGraph();
+    return result;
+  } catch (e) { statusEl.className = "status error"; statusEl.textContent = e.message; }
+}
+function formData(form) { return Object.fromEntries(new FormData(form).entries()); }
+$("kgNodeForm").elements.category.innerHTML += CATEGORIES.map(c => `<option>${c}</option>`).join("");
+$("kgNodeForm").addEventListener("submit", async e => {
+  e.preventDefault(); const f = e.target;
+  const node = await mutate(() => api("/api/graph/nodes", formData(f)), f.querySelector(".status"), n => `Added ${n.label} (${n.id})`);
+  if (node) { f.reset(); select(node.id); }
+});
+$("kgEdgeForm").addEventListener("submit", async e => {
+  e.preventDefault(); const f = e.target;
+  const edge = await mutate(() => api("/api/graph/edges", formData(f)), f.querySelector(".status"), x => `Added ${x.from} -${x.relation}-> ${x.to}`);
+  if (edge) f.elements.relation.value = "";
+});
+$("kgKbForm").addEventListener("submit", async e => {
+  e.preventDefault(); const f = e.target;
+  const res = await mutate(() => api("/api/kb", formData(f)), f.querySelector(".status"),
+    r => `Saved ${r.article_id}; linked to ${r.linked_entities.length ? r.linked_entities.join(", ") : "no known entities"}; LLM triples: ${r.llm_status}${r.llm_edges ? " (+" + r.llm_edges + " edges)" : ""}. It is searchable in chat now.`);
+  if (res) { f.reset(); select(res.node_id); }
+});
+
+// ---- highlight what the last chat answer used ----
+function highlightFromReply(results) {
+  const byLabel = new Map([...kg.nodes.values()].map(n => [n.data.label, n.id]));
+  const ids = new Set(), pairs = new Set();
+  for (const r of results || []) {
+    if (r.tool !== "knowledge_search" || !r.ok) continue;
+    const data = JSON.parse(r.json);
+    for (const e of data.linked_entities) { const id = byLabel.get(e.replace(/ \([A-Za-z]+\)$/, "")); if (id) ids.add(id); }
+    for (const a of data.articles) {
+      if (!a.graph_path) continue;
+      const path = a.graph_path.split(/ -[a-z0-9_]+-> | <-[a-z0-9_]+- /).map(l => byLabel.get(l)).filter(Boolean);
+      path.forEach(id => ids.add(id));
+      for (let i = 0; i + 1 < path.length; i++) pairs.add(path[i] + "|" + path[i + 1]);
+    }
+  }
+  const chatId = "chat:" + threadId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
+  ids.add(chatId);
+  kg.highlight = ids; kg.highlightEdges = pairs;
+  const names = [...ids].map(id => kg.nodes.get(id)?.data.label).filter(Boolean);
+  $("kgBanner").style.display = names.length ? "block" : "none";
+  $("kgBanner").innerHTML = `<b>Last answer used:</b> ${names.map(escapeHtml).join(" · ")} <button class="small" style="float:right" onclick="kg.highlight=new Set();kg.highlightEdges=new Set();this.parentNode.style.display='none'">Clear</button>`;
+}
+
+new ResizeObserver(() => draw()).observe(canvas);
+setInterval(pollGraph, 3000);
+if (location.hash === "#graph") showTab("graphView");
+pollGraph();
+loop();
 </script>
 </body>
 </html>

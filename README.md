@@ -110,6 +110,41 @@ The UI shows this path for every article. See `samples/tool_outputs.json`.
 **LLM-built graph (optional).** `--build-graph` sends each KB article to the LLM and extracts
 `(subject, relation, object)` triples. They are saved to `data/graph.generated.json`. Set `GRAPH_FILE` to use that file.
 
+### Knowledge Graph tab (live)
+The web UI has two tabs: **Chat** and **Knowledge Graph** (open it directly at `http://localhost:8080/#graph`).
+The graph tab is an interactive force-directed view of the knowledge graph. You can drag, zoom, search, filter by type
+and click a node to see its aliases and connections.
+
+The graph updates while the app runs. The UI polls `/api/graph/version` every 3 seconds, highlights new nodes and edges
+in gold, lists every change in a **Live updates** feed and shows a badge on the tab when something changed in the background.
+
+| Update source | What is added | Used for retrieval? |
+|---------------|---------------|---------------------|
+| **Tickets** (created in chat or seeded) | A `Ticket` node with `reported_for` edges to the systems/symptoms in its summary | No (display only) |
+| **Manual edits** in the graph tab | Nodes (Component / Symptom / Event), relationships, aliases; delete nodes and edges | **Yes, immediately** |
+| **KB upload** (form in the graph tab) | A new Markdown article, `documented_in` links to the entities it mentions, plus LLM-extracted triples if an API key is set | **Yes, immediately** |
+| **Chat mentions** | A `Chat` node per conversation with `mentions` edges to the entities discussed (message text is not stored) | No (display only) |
+
+After an answer, **Show in Knowledge Graph** on the knowledge-search card highlights the graph path behind that answer.
+
+Updates are stored in an overlay, so the curated `data/graph.json` is never modified:
+- `data/graph.updates.json`: added/removed nodes, edges and aliases (`GRAPH_UPDATES_FILE`)
+- `data/kb_uploads/*.md`: uploaded articles (`KB_UPLOADS_DIR`)
+
+Both are git-ignored. Delete them to reset the graph to the curated version.
+
+API (POST bodies must be `application/json`):
+```
+GET  /api/graph                 merged graph + tickets + chats
+GET  /api/graph/version         change marker for polling
+POST /api/graph/nodes           {label, type, category?, aliases?}
+POST /api/graph/nodes/delete    {id}
+POST /api/graph/edges           {from, relation, to}
+POST /api/graph/edges/delete    {from, relation, to}
+POST /api/graph/aliases         {id, alias}
+POST /api/kb                    {title, content}
+```
+
 ## Technology stack
 | Area | Choice |
 |------|--------|
@@ -130,7 +165,9 @@ it-support-agent-java/
 ├── data/
 │   ├── employees.json               # sample employees (EMP1024–EMP1027)
 │   ├── tickets_seed.json            # seeds data/tickets.db on first run
-│   ├── graph.json                   # curated knowledge graph
+│   ├── graph.json                   # curated knowledge graph (never modified at runtime)
+│   ├── graph.updates.json           # live graph edits (created at runtime, git-ignored)
+│   ├── kb_uploads/*.md              # articles uploaded in the UI (created at runtime, git-ignored)
 │   └── kb/*.md                      # 8 IT knowledge-base articles
 ├── samples/
 │   ├── sample_inputs.md             # demo script
@@ -139,14 +176,17 @@ it-support-agent-java/
     ├── App.java                     # composition root + modes (--web, --cli, --demo-tools, --build-graph)
     ├── config/AppConfig             # application.properties < .env < environment variables
     ├── domain/                      # records: Employee, Ticket, TicketDraft, Decision, Intent, Turn, ToolResult …
-    ├── data/                        # EmployeeDirectory, TicketStore (+ JSON / SQLite impls), MarkdownArticleLoader
+    ├── data/                        # EmployeeDirectory, TicketStore (+ JSON / SQLite impls), MarkdownArticleLoader,
+    │                                #   KnowledgeBase (built-in + uploaded articles)
     ├── tickets/                     # TicketRules (validation), TicketService (create + duplicate check)
-    ├── rag/                         # KnowledgeGraph, EntityLinker, Graph/Keyword/HybridRetriever, GraphBuilder
+    ├── rag/                         # KnowledgeGraph, EntityLinker, Graph/Keyword/HybridRetriever, GraphBuilder,
+    │                                #   GraphStore (curated graph + live overlay), LiveRetriever (rebuilds on change)
+    ├── knowledge/                   # KnowledgeGraphService (tickets, chats, KB uploads → graph view), GraphView
     ├── ai/                          # IntentClassifier, ReplyWriter, TripleExtractor + OpenAI impls, Prompts
     ├── graph/                       # SupportState, one class per node, SupportGraph (wiring), SupportAgent
     ├── guard/                       # InputGuard, ReplyGuard
     ├── observe/Metrics
-    ├── web/ChatServer (+ resources/web/index.html)
+    ├── web/                         # ChatServer, GraphApi (WebModule), resources/web/index.html (Chat + Knowledge Graph tabs)
     └── cli/ConsoleChat, ToolsDemo
 ```
 
@@ -170,6 +210,8 @@ Defaults live in `src/main/resources/application.properties`. `.env` overrides t
 | `LLM_MAX_RETRIES` / `LLM_TIMEOUT_SECONDS` | no | `3` / `60` | Retry with backoff, request timeout |
 | `KB_TOP_K` | no | `3` | Articles returned |
 | `GRAPH_FILE` | no | `data/graph.json` | Knowledge graph used for Graph RAG |
+| `GRAPH_UPDATES_FILE` | no | `data/graph.updates.json` | Overlay with live graph edits |
+| `KB_UPLOADS_DIR` | no | `data/kb_uploads` | Articles uploaded from the UI |
 | `GRAPH_MAX_HOPS` | no | `2` | Graph traversal depth |
 | `GRAPH_WEIGHT` / `KEYWORD_WEIGHT` | no | `0.6` / `0.4` | Hybrid score weights |
 | `TICKETS_DB` | no | `data/tickets.db` | SQLite ticket database |
@@ -178,11 +220,11 @@ Defaults live in `src/main/resources/application.properties`. `.env` overrides t
 
 ## How to run
 ```bash
-java -jar target/it-support-agent.jar                 # web UI → http://localhost:8080
+java -jar target/it-support-agent.jar                 # web UI → http://localhost:8080 (graph tab: /#graph)
 java -jar target/it-support-agent.jar --cli           # console chat (/tools, /metrics, /reset, /quit)
 java -jar target/it-support-agent.jar --demo-tools    # tool outputs only, no API key → stdout
 java -jar target/it-support-agent.jar --build-graph   # LLM triple extraction → data/graph.generated.json
-mvn test                                              # 22 tests, no API key or network needed
+mvn test                                              # 31 tests, no API key or network needed
 ```
 `mvn -q exec:java` (with `-Dexec.args="--cli"`) also works. Delete `data/tickets.db` to reset tickets to the seed data.
 
@@ -257,5 +299,7 @@ Agent: Ticket TKT-1005 created – status Open, priority high.
   The triples built by `--build-graph` depend on the LLM and should be reviewed.
 - The graph is in memory. A large KB would use a graph database such as Neo4j behind the `Retriever` interface.
 - There is no authentication: the employee ID is trusted as given. A real system would take identity from SSO.
+- Graph edits in the UI are not access-controlled (local demo only). A real system would restrict them to IT staff and
+  keep an audit log.
 - Updating and closing tickets are out of scope. Duplicate detection works per category, not by meaning.
 - The project is written in Java, while the brief prefers Python.

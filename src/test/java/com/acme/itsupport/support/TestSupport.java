@@ -13,7 +13,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 
-/** Test helpers: config with a throw-away ticket DB, and scripted fakes for the LLM. */
+/** Test helpers: config with a throw-away ticket DB and graph-update files, and scripted fakes for the LLM. */
 public final class TestSupport {
 
     private TestSupport() {
@@ -21,7 +21,9 @@ public final class TestSupport {
 
     public static AppConfig config(Path tempDir) {
         return AppConfig.load(Path.of("does-not-exist.env"),
-                Map.of("TICKETS_DB", tempDir.resolve("tickets.db").toString()));
+                Map.of("TICKETS_DB", tempDir.resolve("tickets.db").toString(),
+                        "GRAPH_UPDATES_FILE", tempDir.resolve("graph.updates.json").toString(),
+                        "KB_UPLOADS_DIR", tempDir.resolve("kb_uploads").toString()));
     }
 
     /** Returns the given decisions in order, one per user message. */

@@ -1,5 +1,6 @@
 package com.acme.itsupport.rag;
 
+import com.acme.itsupport.common.Slug;
 import com.acme.itsupport.domain.KbArticle;
 import com.acme.itsupport.tickets.TicketRules;
 import org.slf4j.Logger;
@@ -54,6 +55,6 @@ public class GraphBuilder {
     }
 
     static String slug(String name) {
-        return name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
+        return Slug.of(name);
     }
 }
