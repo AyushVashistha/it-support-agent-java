@@ -1,0 +1,43 @@
+1
+00:00:00,340 --> 00:00:13,310
+Hello! This is my Project 3 submission for the IIT Patna GenAI program: an agentic AI IT support assistant, built in Java with LangGraph4j, LangChain4j and hybrid Graph RAG.
+
+2
+00:00:16,580 --> 00:00:25,170
+On the left is the chat. On the right, the app shows each tool call, and live metrics such as LLM calls, tokens and latency.
+
+3
+00:00:26,740 --> 00:00:44,400
+First, a knowledge question. The router node classifies the intent, and the knowledge tool searches both the knowledge graph and BM25. Besides the lockout article, the graph also finds the root cause, a recent password change, even though it shares no keywords with my question.
+
+4
+00:00:47,220 --> 00:00:57,290
+Next, I ask about my laptop ticket. The agent asks for my employee ID, keeps it in the conversation state, and reads my tickets from SQLite.
+
+5
+00:00:58,420 --> 00:01:09,130
+Now let's raise a ticket. The agent asks for the missing priority, shows a draft, and creates the ticket only after I confirm. This is the human in the loop step.
+
+6
+00:01:16,500 --> 00:01:23,870
+If I ask for the same ticket again, the duplicate check returns the existing ticket, instead of creating a new one.
+
+7
+00:01:30,100 --> 00:01:33,290
+Guardrails block prompt injection before any model call.
+
+8
+00:01:37,060 --> 00:01:48,200
+This is the Knowledge Graph tab, and it updates live. The ticket I just created has appeared as a new node, linked to VPN. This conversation also appears, as a chat node.
+
+9
+00:01:48,450 --> 00:02:00,420
+I can also add knowledge. When I upload an article, the app links it to the systems it mentions, and the model extracts new relationships. Every change shows up in the live updates feed.
+
+10
+00:02:00,670 --> 00:02:07,450
+The agent uses the new article straight away. And with one click, I can see the graph path behind the answer.
+
+11
+00:02:10,940 --> 00:02:20,150
+Everything runs locally with sample data, and thirty one automated tests cover the agent flow, retrieval and the live graph. Thank you for watching.

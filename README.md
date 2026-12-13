@@ -7,6 +7,19 @@ IIT Patna GenAI Development Program (Batch 2), Final Evaluation, **Project 3: AI
 > state, nodes, conditional edges, a checkpointer with a thread ID, structured output, tools, guardrails and metrics.
 > Each concept is mapped to its course module [below](#mapping-to-the-course).
 
+## Demo video
+[`docs/demo/IT-Support-Assistant-Demo.mp4`](docs/demo/IT-Support-Assistant-Demo.mp4) is a narrated, 2.5-minute walkthrough
+with subtitles in [`IT-Support-Assistant-Demo.srt`](docs/demo/IT-Support-Assistant-Demo.srt). It covers:
+- a knowledge question where the graph finds the root cause;
+- a ticket lookup;
+- ticket creation with a draft and confirmation;
+- the duplicate check and the prompt-injection guard;
+- the live Knowledge Graph tab, a KB upload, and the agent using the new article.
+
+> The video was recorded against a local OpenAI-compatible test endpoint (`OPENAI_BASE_URL`), not a live OpenAI key.
+> Routing, tools, Graph RAG, guards and the live graph are the real application. The wording of each reply was built
+> from the real tool results.
+
 ## Problem statement
 Employees ask the IT helpdesk the same questions over and over ("How do I reset my VPN password?", "What's the status of
 my laptop ticket?"), and agents spend their time on lookups and on filling in tickets. We need an assistant that:
@@ -169,6 +182,9 @@ it-support-agent-java/
 │   ├── graph.updates.json           # live graph edits (created at runtime, git-ignored)
 │   ├── kb_uploads/*.md              # articles uploaded in the UI (created at runtime, git-ignored)
 │   └── kb/*.md                      # 8 IT knowledge-base articles
+├── docs/
+│   ├── ARCHITECTURE.{md,html,pdf}   # architecture document with diagrams
+│   └── demo/                        # demo video (.mp4) and subtitles (.srt)
 ├── samples/
 │   ├── sample_inputs.md             # demo script
 │   └── tool_outputs.json            # tool outputs (generated, no API key)
