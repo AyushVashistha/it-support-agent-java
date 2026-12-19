@@ -748,7 +748,7 @@ Docker and no cloud deployment (the evaluation doc requires neither).
 | README: title, problem, solution, architecture diagram, tech stack, structure, setup, env vars, how to run, sample inputs/outputs, design decisions, limitations | `README.md` (+ this document) |
 | Sample data so the evaluator need not create any | `data/` |
 | Demonstration | Web UI + `samples/sample_inputs.md` script (record a video or demo it live) |
-| GitHub repo: code, README, sample data, requirements file, example env, architecture diagram, no secrets | `pom.xml` (Java's equivalent of a requirements file), `.env.example`, `docs/ARCHITECTURE.md`, `.gitignore` |
+| GitHub repo: code, README, sample data, requirements file, example env, architecture diagram, no secrets | `requirements.txt` (versions; Maven installs from `pom.xml`), `.env.example`, `docs/ARCHITECTURE.md`, `.gitignore` |
 | Project 3 functional requirements | [§2](#2-problem-and-requirements) |
 | Evaluation areas: functional completeness, GenAI use, architecture, technical depth, code quality, error handling, UX, documentation, engineering practices | §§6–18 |
 

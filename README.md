@@ -174,6 +174,7 @@ POST /api/kb                    {title, content}
 ```
 it-support-agent-java/
 ├── pom.xml
+├── requirements.txt                 # requirements + library versions (installed by Maven from pom.xml)
 ├── .env.example                     # copy to .env, add OPENAI_API_KEY
 ├── data/
 │   ├── employees.json               # sample employees (EMP1024–EMP1027)
@@ -207,10 +208,10 @@ it-support-agent-java/
 ```
 
 ## Setup
-Prerequisites: **JDK 17+** and **Maven 3.9+**.
+Prerequisites: **JDK 17+** and **Maven 3.9+**. [`requirements.txt`](requirements.txt) lists every requirement and library
+with its version. Maven installs the libraries from `pom.xml`, which is the Java equivalent of `pip install -r requirements.txt`.
 ```bash
 git clone <repo-url> && cd it-support-agent-java
-cp .env.example .env            # then put your OpenAI key in .env
 mvn -q package                  # runs the tests and builds target/it-support-agent.jar
 ```
 
