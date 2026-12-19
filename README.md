@@ -8,8 +8,12 @@ IIT Patna GenAI Development Program (Batch 2), Final Evaluation, **Project 3: AI
 > Each concept is mapped to its course module [below](#mapping-to-the-course).
 
 ## Demo video
-[`docs/demo/IT-Support-Assistant-Demo.mp4`](docs/demo/IT-Support-Assistant-Demo.mp4) is a narrated, 2.5-minute walkthrough
+[`docs/demo/IT-Support-Assistant-Demo.mp4`](docs/demo/IT-Support-Assistant-Demo.mp4) is a narrated, 4-minute walkthrough
 with subtitles in [`IT-Support-Assistant-Demo.srt`](docs/demo/IT-Support-Assistant-Demo.srt). It covers:
+- setup and run commands;
+- the problem and what was built;
+- the agent architecture (LangGraph4j state graph, guards, structured output, routing);
+- how hybrid Graph RAG works (BM25 plus graph traversal, combined scoring);
 - a knowledge question where the graph finds the root cause;
 - a ticket lookup;
 - ticket creation with a draft and confirmation;

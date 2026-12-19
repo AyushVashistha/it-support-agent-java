@@ -1,43 +1,131 @@
 1
-00:00:00,340 --> 00:00:13,310
-Hello! This is my Project 3 submission for the IIT Patna GenAI program: an agentic AI IT support assistant, built in Java with LangGraph4j, LangChain4j and hybrid Graph RAG.
+00:00:00,301 --> 00:00:13,241
+Hi, I'm Ayush Vashistha. This is my final project for the IIT Patna GenAI program: an agentic AI IT support assistant, built in Java with LangGraph4j, LangChain4j and hybrid Graph RAG.
 
 2
-00:00:16,580 --> 00:00:25,170
-On the left is the chat. On the right, the app shows each tool call, and live metrics such as LLM calls, tokens and latency.
+00:00:13,943 --> 00:00:17,523
+First, the setup. You need JDK 17 and Maven.
 
 3
-00:00:26,740 --> 00:00:44,400
-First, a knowledge question. The router node classifies the intent, and the knowledge tool searches both the knowledge graph and BM25. Besides the lockout article, the graph also finds the root cause, a recent password change, even though it shares no keywords with my question.
+00:00:17,873 --> 00:00:23,433
+Clone the repository, copy .env.example to .env, and add your OpenAI key.
 
 4
-00:00:47,220 --> 00:00:57,290
-Next, I ask about my laptop ticket. The agent asks for my employee ID, keeps it in the conversation state, and reads my tickets from SQLite.
+00:00:23,783 --> 00:00:27,033
+Maven package runs all 31 tests and builds a single jar.
 
 5
-00:00:58,420 --> 00:01:09,130
-Now let's raise a ticket. The agent asks for the missing priority, shows a draft, and creates the ticket only after I confirm. This is the human in the loop step.
+00:00:27,383 --> 00:00:31,523
+Start it with java -jar, and open localhost, port 8080.
 
 6
-00:01:16,500 --> 00:01:23,870
-If I ask for the same ticket again, the duplicate check returns the existing ticket, instead of creating a new one.
+00:00:31,873 --> 00:00:36,533
+There is also a console chat mode, and a tools-only mode that needs no API key.
 
 7
-00:01:30,100 --> 00:01:33,290
-Guardrails block prompt injection before any model call.
+00:00:37,235 --> 00:00:44,155
+The problem: helpdesk teams answer the same questions again and again, check ticket status, and fill in tickets by hand.
 
 8
-00:01:37,060 --> 00:01:48,200
-This is the Knowledge Graph tab, and it updates live. The ticket I just created has appeared as a new node, linked to VPN. This conversation also appears, as a chat node.
+00:00:44,505 --> 00:00:51,855
+So I built an assistant that understands the request, picks the right tool, runs it safely, and replies only with grounded facts.
 
 9
-00:01:48,450 --> 00:02:00,420
-I can also add knowledge. When I upload an article, the app links it to the systems it mentions, and the model extracts new relationships. Every change shows up in the live updates feed.
+00:00:52,205 --> 00:00:59,815
+It answers questions from the knowledge base, looks up tickets, creates new ones after confirmation, and shows a live knowledge graph.
 
 10
-00:02:00,670 --> 00:02:07,450
-The agent uses the new article straight away. And with one click, I can see the graph path behind the answer.
+00:01:00,516 --> 00:01:03,426
+This is the agent, built as a LangGraph state graph.
 
 11
-00:02:10,940 --> 00:02:20,150
-Everything runs locally with sample data, and thirty one automated tests cover the agent flow, retrieval and the live graph. Thank you for watching.
+00:01:03,776 --> 00:01:08,766
+Every message first passes an input guard, which blocks prompt injection and very long input.
+
+12
+00:01:09,116 --> 00:01:14,976
+The decision node makes one model call with structured output, and returns the intent plus any ticket fields.
+
+13
+00:01:15,326 --> 00:01:22,636
+Conditional edges then route to the knowledge, lookup, or prepare-ticket node, and a ticket is created only after the user confirms.
+
+14
+00:01:22,986 --> 00:01:29,846
+The respond node writes the reply from the tool results only, and a reply guard removes any ticket ID the tools did not return.
+
+15
+00:01:30,196 --> 00:01:35,246
+A checkpointer keeps the conversation state for each thread, and every call is logged and measured.
+
+16
+00:01:35,947 --> 00:01:37,987
+Retrieval uses hybrid Graph RAG.
+
+17
+00:01:38,337 --> 00:01:41,807
+BM25 ranks the knowledge base articles by keywords.
+
+18
+00:01:42,157 --> 00:01:53,067
+Alongside that, an entity linker finds systems and symptoms in the question, like VPN or account locked, and walks the knowledge graph up to two hops, to reach related causes and their articles.
+
+19
+00:01:53,417 --> 00:01:57,617
+The two scores are combined: 60% graph and 40% keyword.
+
+20
+00:01:57,967 --> 00:02:04,177
+The top three articles go to the model, with the graph path that found them, and any open tickets on related systems.
+
+21
+00:02:04,527 --> 00:02:12,457
+The graph starts from a curated file, can be extracted from articles by the LLM, and is updated live by tickets, chats and uploads.
+
+22
+00:02:13,158 --> 00:02:21,668
+Now the app. On the left is the chat. On the right, every tool call with its result, plus live metrics such as model calls, tokens and latency.
+
+23
+00:02:22,369 --> 00:02:25,909
+I say I keep getting locked out. The router picks knowledge search.
+
+24
+00:02:26,259 --> 00:02:35,649
+The lockout article matches by keywords and by the graph. But the graph also finds the real root cause, a recent password change, which shares no words with my question.
+
+25
+00:02:35,999 --> 00:02:38,869
+Each result shows its score and the graph path that found it.
+
+26
+00:02:39,569 --> 00:02:47,929
+Next, the status of my laptop issue. The agent asks for my employee ID, remembers it in the state, and reads my tickets from SQLite.
+
+27
+00:02:49,493 --> 00:02:58,873
+Now I raise a ticket. The agent asks only for the missing priority, shows a draft, and creates the ticket only after I say yes. That is the human-in-the-loop step.
+
+28
+00:03:06,105 --> 00:03:12,275
+If I ask for the same ticket again, the duplicate check returns the existing ticket instead of creating a new one.
+
+29
+00:03:18,680 --> 00:03:24,470
+Prompt injection is blocked by the input guard, before any model call, and the blocked inputs metric goes up.
+
+30
+00:03:25,370 --> 00:03:35,820
+This is the Knowledge Graph tab, and it updates live. The ticket I just created is now a node linked to VPN, and this conversation appears as a chat node, linked to everything it mentioned.
+
+31
+00:03:36,521 --> 00:03:46,361
+I can also add knowledge. When I upload an article, it is linked to the systems it mentions, the model extracts new relationships, and each change appears in the live updates feed.
+
+32
+00:03:49,097 --> 00:03:54,437
+The agent uses the new article right away, and one click highlights the graph path behind the answer.
+
+33
+00:04:01,600 --> 00:04:14,150
+To sum up: a LangGraph agent with tools, structured output, guardrails and human confirmation, hybrid Graph RAG, a live knowledge graph, metrics, and 31 automated tests. Thank you for watching.
