@@ -251,7 +251,7 @@ See [`samples/sample_inputs.md`](samples/sample_inputs.md) for a 12-step script 
 User: What is the status of my laptop issue?
 Agent: Could you share your employee ID (e.g. EMP1024)?
 User: EMP1024
-Agent: Hi Aarav. From ticket records: TKT-1001 – Laptop battery drains within one hour – In Progress (medium).
+Agent: Hi Ayush. From ticket records: TKT-1001 – Laptop battery drains within one hour – In Progress (medium).
 User: My VPN keeps disconnecting, please raise a ticket.
 Agent: I need a priority (low / medium / high) …
 User: high

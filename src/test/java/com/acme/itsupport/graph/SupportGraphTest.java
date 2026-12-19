@@ -63,7 +63,7 @@ class SupportGraphTest {
         assertTrue(writer.last.directive().contains("employee ID"));
 
         ChatReply reply = agent.chat("t1", "EMP1024");
-        assertEquals("Aarav Sharma (EMP1024)", reply.employee());
+        assertEquals("Ayush Vashistha (EMP1024)", reply.employee());
         String json = reply.toolResults().get(0).json();
         assertTrue(json.contains("TKT-1001") && json.contains("TKT-1002") && !json.contains("TKT-1003"));
         assertEquals(3, writer.last.messages().size(), "history (user, assistant, user) is kept by the checkpointer");
@@ -125,7 +125,7 @@ class SupportGraphTest {
         SupportAgent agent = agent(new ScriptedClassifier(
                 new Decision(Intent.CHITCHAT, "EMP1024", null, null, null, null, null, null),
                 Decision.of(Intent.CHITCHAT)));
-        assertEquals("Aarav Sharma (EMP1024)", agent.chat("thread-a", "I'm EMP1024").employee());
+        assertEquals("Ayush Vashistha (EMP1024)", agent.chat("thread-a", "I'm EMP1024").employee());
         assertEquals("", agent.chat("thread-b", "hello").employee());
     }
 
